@@ -106,3 +106,76 @@ class ComboTest(unittest.TestCase):
         (self.d/"INCAR").write_text("GGA = PE; LHFCALC = .TRUE.")
         with self.assertRaisesRegex(ValueError, "LHFCALC"):
             read_combo(self.b, self.d, dos_vbm=-5)
+
+    def quad_xml(self):
+        structure = ('<structure><crystal><varray name="basis"><v>2 0 0</v><v>0 2 0</v>'
+                     '<v>0 0 2</v></varray></crystal><varray name="positions">'
+                     '<v>0 0 0</v><v>.5 .5 .5</v></varray></structure>')
+        header = ('<modeling><atominfo><array name="atoms"><field>element</field><set>'
+                  '<rc><c>Na</c></rc><rc><c>Cl</c></rc></set></array></atominfo>'
+                  '<parameters><i name="NELECT">2</i></parameters>')
+        part = '<set><r>1 -8</r><r>0 -5</r><r>2 1</r></set>'
+        dos = ('<dos><total><array><set><r>-8 4 0</r><r>-5 0 2</r><r>1 5 3</r></set>'
+               '</array></total><partial><array><field>p</field><field>energy</field>'
+               f'<set>{part}{part}</set></array></partial></dos>')
+        optical = '<dielectricfunction>' + ''.join(
+            f'<{key}><array><field>energy</field><field>zz</field><set>'
+            f'<r>0 {value}</r><r>3 {value}</r></set></array></{key}>'
+            for key, value in [('real', 3), ('imag', 4)]) + '</dielectricfunction>'
+        xml = header + '<calculation>' + structure + optical + dos + '</calculation></modeling>'
+        (self.d/"vasprun.xml").write_text(xml)
+        return header, structure, xml
+
+    def test_quad(self):
+        from matfigs.quad import absorption, quad_figure
+        self.quad_xml()
+        c = read_combo(self.b, self.d, quad=True, dos_vbm=-5)
+        spec = absorption(c, self.b, self.d)
+        self.assertEqual(list(c.dos.orbitals), ["Na", "Cl"])
+        for paper in (False, True):
+            fig = quad_figure(c, spec, paper, False)
+            a, b, t, p, q = fig.axes
+            np.testing.assert_equal(a.lines[0].get_xdata(), [0, 3])
+            np.testing.assert_allclose(a.lines[0].get_ydata(), [0, 304063.84], rtol=1e-6)
+            self.assertTrue(b.get_shared_y_axes().joined(b, q))
+            self.assertEqual(t.get_xlim(), p.get_ylim())
+            np.testing.assert_equal(p.lines[1].get_ydata(), [-3, 0, 6])
+            np.testing.assert_equal(q.lines[2].get_xdata(), [1, 0, 2])
+            fig.canvas.draw()
+
+    def test_quad_conflicts(self):
+        from matfigs.quad import absorption
+        _, structure, xml = self.quad_xml()
+        c = read_combo(self.b, self.d, quad=True, dos_vbm=-5)
+        path = self.d/"vasprun.xml"
+        path.write_text(xml.replace('<dos>', '</calculation><calculation>'+structure+'<dos>'))
+        with self.assertRaisesRegex(ValueError, "步骤"):
+            absorption(c, self.b, self.d)
+        path.write_text(xml.replace('2 0 0', '3 0 0'))
+        with self.assertRaisesRegex(ValueError, "晶格"):
+            absorption(c, self.b, self.d)
+        path.write_text(xml.replace("partial", "missing"))
+        with self.assertRaisesRegex(ValueError, "轨道"):
+            read_combo(self.b, self.d, quad=True, dos_vbm=-5)
+
+    def test_xml_path(self):
+        header, structure, _ = self.quad_xml()
+        folder = self.b/"path"
+        folder.mkdir()
+        for name in ("POSCAR", "KPOINTS"):
+            (folder/name).write_bytes((self.b/name).read_bytes())
+        spin = '<set><set><r>1 4</r><r>0 8</r></set><set><r>1 3</r><r>0 7</r></set></set>'
+        xml = (header+'<kpoints><varray name="kpointlist"><v>0 0 0</v><v>.5 0 0</v></varray>'
+               '</kpoints><calculation>'+structure+'<eigenvalues><array><field>occ</field>'
+               f'<field>eigene</field><set>{spin}{spin}</set></array></eigenvalues>'
+               '</calculation></modeling>')
+        path = folder/"vasprun.xml"
+        path.write_text(xml)
+        with self.assertRaisesRegex(ValueError, "通道"):
+            read_combo(folder, self.d, quad=True, dos_vbm=-5)
+        c = read_combo(folder, self.d, quad=True, dos_vbm=-5, compare_spins=True)
+        self.assertEqual(c.band.gap, 3)
+        self.assertEqual(c.dos.channels, 1)
+        path.write_text(xml.replace('.5 0 0', '.6 0 0'))
+        with self.assertRaisesRegex(ValueError, "KPOINTS"):
+            read_combo(folder, self.d, quad=True, dos_vbm=-5)

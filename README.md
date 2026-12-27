@@ -85,6 +85,20 @@ python matfigs.py combo --band-dir ./bands --dos-dir ./static/vasprun.xml --styl
 - 若有独立共同参考，可改用 --dos-shift，数值为共同参考在能带计算中的读数减去在 DOS 计算中的读数（eV）。先给 DOS 加此值，再同时减去路径 VBM。此时不强制两侧带边重合。不能与 --dos-vbm 并用。
 - --reference fermi 在对齐后统一减去已转换的 DOS 费米能，忽略路径费米能。金属需同时指定此选项及有依据的 --dos-shift。两次计算的费米能差不能用作标定。缺共同参考时停止并说明缺项。
 
+## 光吸收、能带和态密度四联图
+
+~~~sh
+python matfigs.py combo --layout quad --band-dir ./bands --dos-dir ./static --components xx --style ppt -o quad.png
+python matfigs.py combo --layout quad --band-dir ./bands --dos-dir ./static --components xx --style paper -o quad.pdf
+~~~
+
+每次输出一张图。省略 --style 时仅生成 PPT。省略 --layout 仍为普通两联。四联要求下列数据齐全。
+
+- (a) 光子能量与相同网格上的动态介电实部、虚部。默认从 DOS 所用 XML 取同一步的吸收谱。独立计算用 --optics 指定带结构的 XML 或附同次静态 POSCAR 的 OUTCAR，可压缩为 gzip。多组响应使用 --block 选序号。默认取可用的 xx、yy、zz，--components 可单选或多选。沿用光吸收谱的方向近似，不推断光学带隙。
+- (b) 路径目录提供 KPOINTS、POSCAR 和 EIGENVAL。缺 EIGENVAL 时，四联图直接读取同目录 vasprun.xml 最后含本征值步骤的结构、占据和能量，按原顺序核对 k 点。需要明确的路径采样。
+- (c) 与 (d) 共用一份总态和轨道投影，支持 XML 或含可辨认投影的 DOSCAR。元素和轨道以实际字段为准。Sum 表示该元素所给轨道的投影和，不能当作全胞总态。双通道时下自旋取负，各元素的态密度量程独立。
+- 沿用两联的结构、方法和能标检查。--window 只控制 (b)–(d) 的电子能量范围，(b) 和 (d) 共享纵坐标，(c) 横置。光子能量独立。默认拒绝不同自旋通道数。仅当已独立核实磁矩、磁态和本征值差异，才可用 --compare-spins 并列展示占据相同的双自旋路径和单通道 DOS。程序不会拆分单通道。请核对各次计算的赝势、收敛、电子数、磁序和未记录的参数，尤其是独立 OUTCAR 的配套结构及 INCAR。
+
 ## 总态与分波组合
 
 ~~~sh
@@ -159,9 +173,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.13.0-portable.zip.sha256
-unzip matfigs-v0.13.0-portable.zip
-cd matfigs-v0.13.0-portable
+sha256sum -c matfigs-v0.14.0-portable.zip.sha256
+unzip matfigs-v0.14.0-portable.zip
+cd matfigs-v0.14.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

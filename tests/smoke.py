@@ -121,6 +121,14 @@ def check(root, launcher):
     optic.write_text("IMAGINARY DIELECTRIC FUNCTION\nenergy XX\n0 0\n1 4\n\n"
                      "REAL DIELECTRIC FUNCTION\nenergy XX\n0 1\n1 3\n")
     assert "101354" in run("optics", optic, "-o", "alpha.png")
+    quad = [*pair, "--layout", "quad"]
+    assert "介电" in run(*quad, "-o", "bad.png", ok=False)
+    quad += ["--optics", optic, "--components", "xx"]
+    assert "101354" in run(*quad, "-o", "quad.png")
+    run(*quad, "--style", "ppt", "-o", "quad-ppt.png")
+    assert (root / "quad.png").read_bytes() == (root / "quad-ppt.png").read_bytes()
+    run(*quad, "--style", "paper", "-o", "quad.pdf")
+    assert (root / "quad.pdf").read_bytes().startswith(b"%PDF")
     run("optics", optic, "--style", "ppt", "-o", "alpha-ppt.png")
     assert (root / "alpha.png").read_bytes() == (root / "alpha-ppt.png").read_bytes()
     run("optics", optic, "--style", "paper", "-o", "alpha.pdf")

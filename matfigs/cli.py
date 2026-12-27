@@ -88,7 +88,12 @@ def main():
                                 description="默认按 VBM 对齐。金属需指定 --reference fermi 和已核实的 --dos-shift。",
                                 epilog="示例：%(prog)s --band-dir ./bands --dos-dir ./static -o combo.png",
                                 allow_abbrev=False)
-    combo.add_argument("--band-dir", type=Path, required=True, help="含 EIGENVAL、POSCAR、KPOINTS 的目录")
+    combo.add_argument("--layout", choices=("pair", "quad"), default="pair")
+    combo.add_argument("--optics", type=Path, help="四联吸收谱，默认使用 DOS 同一 XML")
+    combo.add_argument("--block", type=int, help="动态介电响应序号，从 1 起")
+    combo.add_argument("--components", nargs="+", choices=("xx", "yy", "zz"))
+    combo.add_argument("--compare-spins", action="store_true", help="已核实磁态，允许不同通道数分开展示")
+    combo.add_argument("--band-dir", type=Path, required=True, help="含 POSCAR、KPOINTS 和 EIGENVAL，四联也支持 vasprun.xml")
     combo.add_argument("--dos-dir", type=Path, required=True, help="DOS 目录或 XML、DOSCAR 文件")
     combo.add_argument("--structure", type=Path, help="DOS 同次计算结构")
     combo.add_argument("--reference", choices=("vbm", "fermi"), default="vbm",
@@ -176,11 +181,23 @@ def main():
             return
         if args.command == "combo":
             from matfigs.combo import read_combo, render_combo
+            quad = args.layout == "quad"
+            if not quad and any(v is not None for v in (args.optics, args.block, args.components, args.compare_spins or None)):
+                raise ValueError("光学参数和 --compare-spins 仅用于 --layout quad")
             pair = read_combo(args.band_dir, args.dos_dir, reference=args.reference,
                               dos_vbm=args.dos_vbm, dos_shift=args.dos_shift,
-                              window=args.window, structure=args.structure)
+                              window=args.window, structure=args.structure,
+                              quad=quad, compare_spins=args.compare_spins)
             print(pair.report)
-            render_combo(pair, args.output, style)
+            spectrum = None
+            if quad:
+                from matfigs.quad import absorption
+                spectrum = absorption(pair, args.band_dir, args.dos_dir, args.optics, args.block, args.components)
+                print(spectrum.source, len(spectrum.energy), "点，光子能量 eV，吸收系数 cm⁻¹")
+                print(pair.dos.projection_info, "元素投影和不等同于总 DOS")
+                for key, values in spectrum.alpha.items():
+                    print(key, "峰值", values.max(), "位于", spectrum.energy[values.argmax()], "eV")
+            render_combo(pair, args.output, style, spectrum)
             print(f"{style} → {args.output}")
             return
         if args.command == "dos":

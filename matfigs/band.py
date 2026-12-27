@@ -269,6 +269,13 @@ def _read(folder, fermi, lookup_fermi=True):
             if block.shape != (nb, 1 + 2 * channels) or not np.array_equal(block[:, 0], np.arange(1, nb+1)):
                 raise ValueError("EIGENVAL 带序号或自旋列不完整")
             raw[i] = block[:, 1:]
+    return _analyse(folder, fermi, lookup_fermi, (reciprocal, points, path, segments, x, ticks, labels),
+                    raw, ne, system)
+
+
+def _analyse(folder, fermi, lookup_fermi, route, raw, ne, system):
+    reciprocal, points, path, segments, x, ticks, labels = route
+    channels = raw.shape[-1] // 2
     if not np.isfinite(raw).all():
         raise ValueError("本征值或占据数无效")
     energy, occ = np.split(raw[path].transpose(2, 0, 1), 2)

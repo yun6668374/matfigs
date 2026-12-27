@@ -80,12 +80,12 @@ def _method(b, d):
         result = []
         for token in value.upper().split():
             try:
-                result.append(float(token.replace("D", "E")))
+                result.append(round(float(token.replace("D", "E")), 8))
             except ValueError:
                 result.append({"TRUE": "T", "FALSE": "F"}.get(token.strip("."), token))
         return result
 
-    keys = "GGA METAGGA LSORBIT LNONCOLLINEAR LHFCALC AEXX HFSCREEN LDAU LDAUTYPE LDAUL LDAUU LDAUJ"
+    keys = "GGA METAGGA LSORBIT LNONCOLLINEAR LHFCALC AEXX HFSCREEN LDAU LDAUTYPE LDAUL LDAUU LDAUJ LUSE_VDW PARAM1 PARAM2 AGGAC"
     if b and d:
         # Compare switches even when one INCAR relies on the default.
         for key in ("LSORBIT", "LNONCOLLINEAR", "LHFCALC", "LDAU"):
@@ -101,16 +101,19 @@ def _method(b, d):
     return ", ".join(checked) or "无共同方法字段"
 
 
-def _check_inputs(folder, path, band, dos, meta, structure):
+def _check_inputs(folder, path, band, dos, meta, structure, xml=None, compare_spins=False):
     base = _poscar(folder/"POSCAR")
-    with (folder/"EIGENVAL").open() as f:
-        header = [f.readline() for _ in range(6)]
-    ne = float(header[5].split()[0])
-    if int(header[0].split()[0]) != len(base[1]) or meta.get("ions", len(base[1])) != len(base[1]):
+    if xml:
+        ne, ions = xml["nelect"], len(xml["sites"])
+    else:
+        with (folder/"EIGENVAL").open() as f:
+            header = [f.readline() for _ in range(6)]
+        ne, ions = float(header[5].split()[0]), int(header[0].split()[0])
+    if ions != len(base[1]) or meta.get("ions", len(base[1])) != len(base[1]):
         raise ValueError("EIGENVAL 或 DOSCAR 原子数与能带结构不一致")
     if abs(meta.get("nelect", ne)-ne) > 1e-5:
         raise ValueError(f"电子数不同，能带 {ne}，DOS {meta['nelect']}")
-    if band.energy.shape[0] != dos.channels:
+    if band.energy.shape[0] != dos.channels and not compare_spins:
         raise ValueError(f"自旋通道不一致，能带 {band.energy.shape[0]}，DOS {dos.channels}")
     node = meta.get("geometry")
     sites = meta.get("sites")
@@ -135,8 +138,8 @@ def _check_inputs(folder, path, band, dos, meta, structure):
         if node is not None and not sites:
             _match(base, (cell, other[1], coords))
         origin = str(pos)
-    method = _method(_incar(folder), meta.get("params") or _incar(path.parent))
-    return f"结构一致（{origin}），{dos.channels} 通道，已比较 {method}。请另核实赝势、磁序及未记录参数。"
+    method = _method(xml["params"] if xml else _incar(folder), meta.get("params") or _incar(path.parent))
+    return f"结构一致（{origin}），路径 {band.energy.shape[0]} / DOS {dos.channels} 通道，已比较 {method}。请另核实赝势、磁序及未记录参数。"
 
 
 @dataclass
@@ -149,18 +152,33 @@ class Combo:
     band_edges: tuple | None
     dos_edges: tuple | None
     report: str
+    params: dict | None = None
+    nelect: float | None = None
 
 
 def read_combo(band_dir, dos_dir, *, reference="vbm", dos_vbm=None, dos_shift=None,
-               window=None, structure=None):
+               window=None, structure=None, quad=False, compare_spins=False):
     folder, path = Path(band_dir), Path(dos_dir)
     if path.is_dir():
         path /= "vasprun.xml" if (path/"vasprun.xml").is_file() else "DOSCAR"
-    b = read_band(folder, lookup_fermi=False)
+    xml = None
+    if quad and not (folder/"EIGENVAL").exists():
+        from .quad import xml_band
+        b, xml = xml_band(folder)
+    else:
+        b = read_band(folder, lookup_fermi=False)
     meta = {}
-    d = read_dos(path, _meta=meta)
+    d = read_dos(path, _meta=meta, combined=quad,
+                 structure=structure if quad and path.name == "DOSCAR" else None)
+    if quad and (d.density is None or not d.orbitals):
+        raise ValueError("四联图需要同次计算的总 DOS 和轨道投影")
+    if quad and b.energy.shape[0] != d.channels:
+        if not compare_spins:
+            raise ValueError("自旋通道不一致，请核实磁矩与占据后用 --compare-spins 分开展示")
+        if b.energy.shape[0] == 2 and not np.allclose(b.occupation[0], b.occupation[1]):
+            raise ValueError("路径两自旋占据不一致，不能与单通道网格比较")
     try:
-        check = _check_inputs(folder, path, b, d, meta, structure)
+        check = _check_inputs(folder, path, b, d, meta, structure, xml, quad and compare_spins)
     except (IndexError, np.linalg.LinAlgError) as exc:
         raise ValueError("请检查结构的晶格、元素和坐标是否完整") from exc
     eig = meta.get("eig")
@@ -225,7 +243,7 @@ def read_combo(band_dir, dos_dir, *, reference="vbm", dos_vbm=None, dos_shift=No
         split = abs(rel[0]-rel[1])[visible].max(initial=0.)
     band = replace(b, relative=rel, window=(lo, hi), splitting=split,
                    energy_range=(rel.min(), rel.max()))
-    report = [str(folder/"EIGENVAL"), str(path), check, mode,
+    report = [str(folder/("vasprun.xml" if xml else "EIGENVAL")), str(path), check, mode,
               f"DOS 加 {dos_shift:+.8f} eV；两侧再减 {zero:.8f} eV ({reference})",
               f"路径 {len(b.x)} 点，{b.energy.shape[-1]} 条带/通道，DOS {len(y)} 点，{reason}"]
     if be:
@@ -238,7 +256,13 @@ def read_combo(band_dir, dos_dir, *, reference="vbm", dos_vbm=None, dos_shift=No
         report.append("警告：零点或带边在窗口外")
     if lo < y[0] or hi > y[-1]:
         report.append(f"DOS 仅覆盖 {y[0]:g} 至 {y[-1]:g} eV，不外推")
-    return Combo(band, d, y, (lo, hi), reference, be, de, "\n".join(report))
+    params = meta.get("params") or _incar(path.parent)
+    if quad and b.energy.shape[0] != d.channels:
+        if b.energy.shape[0] != 2 or d.channels != 1:
+            raise ValueError("不同通道仅支持等占据双自旋路径与单通道 DOS 的比较")
+        report.append(f"分开展示通道，路径最大自旋差 {b.spin_max.max():.6g} eV，DOS 不拆分")
+    return Combo(band, d, y, (lo, hi), reference, be, de, "\n".join(report),
+                 params, meta.get("nelect"))
 
 
 def figure(c, paper, cn):
@@ -313,7 +337,7 @@ def figure(c, paper, cn):
     return fig
 
 
-def render_combo(pair, output, style):
+def render_combo(pair, output, style, spectrum=None):
     dest = Path(output)
     fmt = dest.suffix[1:].lower()
     if fmt not in ("pdf", "png"):
@@ -324,6 +348,10 @@ def render_combo(pair, output, style):
         print("警告：缺少中文字体，PPT 自动使用英文标注。", file=sys.stderr)
     with mpl.rc_context({"font.family": (serif or "DejaVu Serif") if paper else (cjk or "DejaVu Sans"),
                          "pdf.fonttype": 42, "mathtext.fontset": "stix" if paper else "dejavusans"}):
-        fig = figure(pair, paper, not paper and bool(cjk))
+        if spectrum is None:
+            fig = figure(pair, paper, not paper and bool(cjk))
+        else:
+            from .quad import quad_figure
+            fig = quad_figure(pair, spectrum, paper, not paper and bool(cjk))
         with dest.open("xb") as stream:
-            fig.savefig(stream, format=fmt, dpi=300, bbox_inches="tight", pad_inches=.12)
+            fig.savefig(stream, format=fmt, dpi=300, bbox_inches="tight" if spectrum is None else None, pad_inches=.12)
