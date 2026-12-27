@@ -1,5 +1,20 @@
 # matfigs
 
+## 能带与总态密度两联
+
+~~~sh
+python matfigs.py combo --band-dir ./bands --dos-dir ./static --style ppt -o combo.png
+python matfigs.py combo --band-dir ./bands --dos-dir ./static/vasprun.xml --style paper -o combo.pdf
+~~~
+
+左侧沿原路径画普通能带，右侧画每计算胞的总 DOS，纵轴共享能量（eV）。下自旋 DOS 取负。两个面板各自标注有占据依据的带隙，路径采样与 DOS 采样可以不同，不插值匹配带边。默认仅 PPT。可用 --window -5 5 选择相对能窗。
+
+- 能带目录需 EIGENVAL、KPOINTS 和带元素名的 POSCAR。DOS 目录优先 vasprun.xml，也可显式指定 XML 或 DOSCAR。优先核对 XML 最后含 DOS 步的结构，缺失时用同目录 POSCAR 或 CONTCAR，也可用 --structure 指定 DOS 侧结构。请保证文件属于各自计算步骤。
+- 核对同一基矢（容差 0.00001 Å）、元素、周期位点（0.0001 Å）、通道数及可用的电子数和方法字段。支持位点重排和周期平移。换基、整体原点移动、超胞映射不自动处理。沿用普通能带的共线输入范围。请另核实赝势、磁序、收敛和未记录参数，结构相同不能证明能量零点相同。
+- 默认 --reference vbm，以各自满占据最高能量为零，比较相对谱形。路径可能漏掉全局带边，此方式不能测定绝对带阶。DOS 侧需同一步可靠占据态，只有 DOSCAR 或网格估隙时请用 --dos-vbm 给出另行核实的 DOS 原始标尺下的 VBM（eV）。网格阈值不作为自动对齐依据。
+- 若有独立共同参考，可改用 --dos-shift，数值为共同参考在能带计算中的读数减去在 DOS 计算中的读数（eV）。先给 DOS 加此值，再同时减去路径 VBM。此时不强制两侧带边重合。不能与 --dos-vbm 并用。
+- --reference fermi 在对齐后统一减去已转换的 DOS 费米能，忽略路径费米能。金属需同时指定此选项及有依据的 --dos-shift。两次计算的费米能差不能用作标定。缺共同参考时停止并说明缺项。
+
 ## 总态与分波组合
 
 ~~~sh
@@ -71,12 +86,12 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 
 ## 离线运行
 
-从 [v0.8.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.8.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
+从 [v0.9.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.9.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
 
 ```sh
-sha256sum -c matfigs-v0.8.0-portable.zip.sha256
-unzip matfigs-v0.8.0-portable.zip
-cd matfigs-v0.8.0-portable
+sha256sum -c matfigs-v0.9.0-portable.zip.sha256
+unzip matfigs-v0.9.0-portable.zip
+cd matfigs-v0.9.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

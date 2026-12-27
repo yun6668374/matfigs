@@ -1,0 +1,92 @@
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+from matfigs.combo import read_combo, figure
+
+
+class ComboTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.b = b = Path(tmp.name)
+        self.d = d = b / "独立 DOS"
+        d.mkdir()
+        cell = "NaCl\n2\n1 0 0\n0 1 0\n0 0 1\n"
+        (b/"POSCAR").write_text(cell+"Na Cl\n1 1\nDirect\n0 0 0\n.5 .5 .5\n")
+        (d/"POSCAR").write_text(cell+"Cl Na\n1 1\nSelective dynamics\nCartesian\n.5 .5 .5 T T T\n1 0 0 F F F\n")
+        (b/"KPOINTS").write_text("test\n2\nLine-mode\nReciprocal\n0 0 0 ! A\n.5 0 0 ! Z\n")
+        (b/"EIGENVAL").write_text("2 2 1 1\n1\n1\nCAR\nDemo\n2 2 2\n"
+                                  "\n0 0 0 1\n1 4 2\n2 8 0\n\n.5 0 0 1\n1 3 2\n2 7 0\n")
+        (d/"DOSCAR").write_text("2 2 0 0\n1\n1\nCAR\nDemo\n1 -8 5 -4 1\n"
+                                 "-8 1 0\n-5 2 1\n-4 0 2\n-3 0 2\n1 4 3\n")
+
+    def test_grid(self):
+        with self.assertRaisesRegex(ValueError, "VBM"):
+            read_combo(self.b, self.d)
+        c = read_combo(self.b, self.d, dos_vbm=-5)
+        self.assertGreater(c.limits[0], -4)
+        self.assertLess(c.limits[1], 7)
+        for paper in (False, True):
+            a, d = figure(c, paper, False).axes
+            self.assertTrue(a.get_shared_y_axes().joined(a, d))
+            np.testing.assert_allclose(d.lines[0].get_ydata(), [-3, 0, 1, 2, 6])
+            np.testing.assert_allclose(c.band.relative[0], [[0, 4], [-1, 3]])
+
+    def test_reference(self):
+        with self.assertRaisesRegex(ValueError, "fermi"):
+            read_combo(self.b, self.d, reference="fermi")
+        c = read_combo(self.b, self.d, reference="fermi", dos_vbm=-5)
+        self.assertEqual(c.band.relative[0, 0, 0], -1)
+        self.assertEqual(c.y[2], 0)
+
+    def test_sites(self):
+        p = self.d/"POSCAR"
+        p.write_text(p.read_text().replace(".5 .5 .5", ".5 .5 .4"))
+        with self.assertRaisesRegex(ValueError, "Cl"):
+            read_combo(self.b, self.d, dos_vbm=-5)
+
+    def test_metal(self):
+        p = self.b/"EIGENVAL"
+        p.write_text(p.read_text().replace("4 2", "4 1.5"))
+        (self.b/"OUTCAR").write_text("E-fermi : 999")
+        with self.assertRaisesRegex(ValueError, "路径无可靠"):
+            read_combo(self.b, self.d)
+        c = read_combo(self.b, self.d, reference="fermi", dos_shift=9)
+        self.assertEqual(c.band.relative[0, 0, 0], -1)
+        self.assertIsNone(c.band_edges)
+        self.assertIsNone(c.dos_edges)
+        self.assertEqual(c.y[2], 0)
+
+    def test_xml_last_dos_step(self):
+        p = self.d/"vasprun.xml"
+        step = ('<calculation><eigenvalues><array><set><set><set>'
+                '<r>9 2</r><r>11 0</r></set></set></set></array></eigenvalues>'
+                '<dos><total><array><set><r>6 2 0</r><r>9 1 2</r><r>11 1 3</r>'
+                '</set></array></total></dos></calculation>')
+        xml = '<modeling>'+step.replace('9 2','8 2')+step+'<calculation/></modeling>'
+        p.write_text(xml)
+        c = read_combo(self.b, self.d)
+        self.assertEqual(c.dos_edges, (0, 2))
+        self.assertEqual(c.band_edges, (0, 3))
+        np.testing.assert_equal(c.y, [-3, 0, 2])
+        with self.assertRaisesRegex(ValueError, "缺 DOS 同步 EF"):
+            read_combo(self.b, self.d, reference="fermi")
+        p.write_text(xml.replace('9 2</r>', '9 1.5</r>'))
+        with self.assertRaisesRegex(ValueError, "部分占据"):
+            read_combo(self.b, self.d)
+
+    def test_conflicts(self):
+        for kw in (dict(dos_shift=1, dos_vbm=-5), dict(dos_shift=float('nan')),
+                   dict(dos_vbm=-5, window=(7, 8)), dict(structure=self.d/"missing")):
+            with self.assertRaises(ValueError):
+                read_combo(self.b, self.d, **kw)
+        (self.b/"INCAR").write_text("GGA = PE")
+        (self.d/"INCAR").write_text("GGA = PS")
+        with self.assertRaisesRegex(ValueError, "GGA"):
+            read_combo(self.b, self.d, dos_vbm=-5)
+        (self.d/"INCAR").write_text("GGA = PE; LHFCALC = .TRUE.")
+        with self.assertRaisesRegex(ValueError, "LHFCALC"):
+            read_combo(self.b, self.d, dos_vbm=-5)

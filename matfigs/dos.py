@@ -139,9 +139,11 @@ def _car_projection(f, sites, grid, spins, header, mode):
     return curves, f"{width//components} 轨道 × {components} 分量"
 
 
-def _car(path, pdos, structure, mode, combined):
+def _car(path, pdos, structure, mode, combined, meta):
     with path.open(encoding="utf8", errors="replace") as f:
         first = f.readline().split()
+        if meta is not None:
+            meta["ions"] = int(first[1] if len(first) > 1 else first[0])
         for _ in range(3):
             f.readline()
         title = f.readline().strip()
@@ -313,7 +315,7 @@ class _Partial:
         return {el: self.curves[el] for el in self.sites}, self.sites, f"{names} × {self.components} 分量"
 
 
-def _xml(path, pdos, structure, mode, combined):
+def _xml(path, pdos, structure, mode, combined, meta):
     if structure or mode:
         raise ValueError("--structure 和 --components 仅用于 DOSCAR，XML 使用内置映射")
     atoms, types = [], []
@@ -329,6 +331,7 @@ def _xml(path, pdos, structure, mode, combined):
             if event == "start":
                 stack.append(tag)
                 if tag == "calculation":
+                    geometry = None
                     eig = None
                     blocks = []
                 if pdos and stack[-2:] == ["calculation", "dos"]:
@@ -336,6 +339,13 @@ def _xml(path, pdos, structure, mode, combined):
                 continue
             name = node.get("name")
             value = (node.text or "").strip()
+            if meta is not None:
+                if tag == "array" and name == "atoms":
+                    meta["sites"] = [r.get("element", "") for r in _atom_rows(node)]
+                if name == "NELECT" and tag == "i":
+                    meta["nelect"] = float(value)
+                if stack[-2:] == ["calculation", "structure"]:
+                    geometry = node
             if pdos and tag == "array" and name == "atoms":
                 atoms = _atom_rows(node)
             if pdos and tag == "array" and name == "atomtypes":
@@ -376,7 +386,9 @@ def _xml(path, pdos, structure, mode, combined):
                 if len(blocks) > 1:
                     raise ValueError("同一步有多个 dos 块，请明确选用对应 DOSCAR")
                 result = blocks[0], eig, partial
-            if (not ({"incar", "atominfo", "generation", "dos", "eigenvalues"} & set(stack))
+                if meta is not None:
+                    meta.update(geometry=geometry, params=params, eig=eig)
+            if (not ({"incar", "atominfo", "generation", "dos", "eigenvalues", "structure"} & set(stack))
                     or ("partial" in stack and not pdos)):
                 node.clear()
             stack.pop()
@@ -400,10 +412,10 @@ def _xml(path, pdos, structure, mode, combined):
         s for s in (method, _hubbard(params, elements), mesh) if s), eig, projection
 
 
-def _edges(e, d, ef, eig, threshold):
-    if ef is None:
+def _edges(e, d, ef, eig, threshold, *, occupations_only=False):
+    if ef is None and not occupations_only:
         return None, "缺 EF，使用原始能量，未判带边"
-    if not e[0] < ef < e[-1]:
+    if not occupations_only and not e[0] < ef < e[-1]:
         return None, "EF 不在网格内部，未判带边"
     if eig is not None:
         fields = [(f.text or "").strip() for f in eig.findall("array/field")]
@@ -431,9 +443,11 @@ def _edges(e, d, ef, eig, threshold):
                     return None, "同通道各 k 点占据带数变化，未判正隙"
             if filled.any() and empty.any():
                 v, c = energies[filled].max(), energies[empty].min()
-                if v <= ef <= c and c > v:
+                if (ef is None or v <= ef <= c) and c > v:
                     return (v, c), "同一步 eigenvalues 满占据最高值及空态最低值（容差 1e-4）"
                 return None, "占据态重叠或 EF 不在带边之间"
+    if occupations_only:
+        return None, "缺可用的同一步占据态"
     if d is None:
         return None, "缺总 DOS 和可用本征值，未估算带边"
     signal = np.max(abs(d), axis=1)
@@ -447,7 +461,7 @@ def _edges(e, d, ef, eig, threshold):
 
 
 def read_dos(source, threshold=0., fermi=None, *, pdos=False, orbitals=False, structure=None,
-             components=None, combined=False):
+             components=None, combined=False, _meta=None):
     orbitals = orbitals or combined
     pdos = pdos or orbitals
     if not pdos and (structure or components):
@@ -458,7 +472,7 @@ def read_dos(source, threshold=0., fermi=None, *, pdos=False, orbitals=False, st
     with path.open("rb") as f:
         xml = f.read(512).lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<")
     e, d, integrated, ef, title, method, eig, projection = (_xml if xml else _car)(
-        path, pdos, structure, components, combined)
+        path, pdos, structure, components, combined, _meta)
     origin = "XML dos/efermi" if xml else "DOSCAR 第六行"
     if fermi is not None:
         ef, origin = fermi, "--fermi"

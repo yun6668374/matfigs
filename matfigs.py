@@ -65,6 +65,17 @@ def main():
     dos.add_argument("--window", type=float, nargs=2, help="相对绘图零点的能量窗口 (eV)")
     dos.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
     dos.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
+    combo = commands.add_parser("combo", help="共享能量轴的能带和总 DOS", allow_abbrev=False)
+    combo.add_argument("--band-dir", type=Path, required=True, help="含 EIGENVAL、POSCAR、KPOINTS 的目录")
+    combo.add_argument("--dos-dir", type=Path, required=True, help="DOS 目录或 XML、DOSCAR 文件")
+    combo.add_argument("--structure", type=Path, help="DOS 同次计算结构")
+    combo.add_argument("--reference", choices=("vbm", "fermi"), default="vbm",
+                       help="按 VBM 对齐，或在对齐后以 DOS 的 EF 为零")
+    combo.add_argument("--dos-vbm", type=float, help="独立核实的 DOS 侧 VBM（原始 eV）")
+    combo.add_argument("--dos-shift", type=float, help="将 DOS 转为能带能标所加的已知偏移（eV）")
+    combo.add_argument("--window", type=float, nargs=2, help="相对零点的共享能窗（eV）")
+    combo.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
+    combo.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
     args = parser.parse_args()
     os.environ["MPLBACKEND"] = "Agg"
     if args.command == "doctor":
@@ -72,14 +83,23 @@ def main():
     if args.style and len(args.style) != 1:
         commands.choices[args.command].error("--style 只能指定一次")
     style = args.style[0] if args.style else "ppt"
-    source = args.source
-    if args.command == "dos":
+    source = getattr(args, "source", None)
+    if args.command in ("dos", "combo"):
         pass
     elif source.is_file() and source.name == "EIGENVAL":
         source = source.parent
     elif not source.is_dir():
         band.error("请提供已有目录或 EIGENVAL 文件")
     try:
+        if args.command == "combo":
+            from matfigs.combo import read_combo, render_combo
+            pair = read_combo(args.band_dir, args.dos_dir, reference=args.reference,
+                              dos_vbm=args.dos_vbm, dos_shift=args.dos_shift,
+                              window=args.window, structure=args.structure)
+            print(pair.report)
+            render_combo(pair, args.output, style)
+            print(f"{style} → {args.output}")
+            return
         if args.command == "dos":
             from matfigs.dos import read_dos
             from matfigs.dos_plot import render_dos

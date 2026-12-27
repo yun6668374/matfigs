@@ -88,6 +88,18 @@ def check(root, launcher):
     assert (root / "combined.png").read_bytes() == (root / "combined-ppt.png").read_bytes()
     run("dos", source, "--combined", "--style", "paper", "-o", "combined.pdf")
     run("dos", source, "--combined", "--orbitals", "-o", "bad.png", ok=False)
+    pair = ["combo", "--band-dir", source, "--dos-dir", source]
+    eig.write_text(raw, encoding="utf8")
+    assert "通道" in run(*pair, "-o", "bad.png", ok=False)
+    eig.write_text(single, encoding="utf8")
+    assert "VBM" in run(*pair, "-o", "bad.png", ok=False)
+    pair += ["--dos-vbm", "-1"]
+    run(*pair, "-o", "pair.png")
+    run(*pair, "--style", "ppt", "-o", "pair-ppt.png")
+    assert (root / "pair.png").read_bytes() == (root / "pair-ppt.png").read_bytes()
+    run(*pair, "--style", "paper", "-o", "pair.pdf")
+    run(*pair, "--style", "paper", "--style", "ppt", "-o", "bad.png", ok=False)
+    run(*pair, "-o", "pair.png", ok=False)
     print("Smoke tests passed")
 
 

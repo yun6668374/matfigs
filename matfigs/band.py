@@ -242,7 +242,7 @@ def _fermi(folder, supplied):
     return None, None
 
 
-def _read(folder, fermi):
+def _read(folder, fermi, lookup_fermi=True):
     reciprocal, points, path, segments, x, ticks, labels = _path(folder)
     with (folder / "EIGENVAL").open(encoding="utf-8") as f:
         channels = int(next(f).split()[-1])
@@ -294,7 +294,8 @@ def _read(folder, fermi):
     ef = origin = None
     if metal:
         v = c = gap = iv = ic = direct = None
-        ef, origin = _fermi(folder, fermi)
+        if lookup_fermi:
+            ef, origin = _fermi(folder, fermi)
         if ef is not None and not np.isfinite(ef):
             raise ValueError("费米能级必须是有限数值（eV）")
         relative = energy - ef if ef is not None else energy.copy()
@@ -319,9 +320,9 @@ def _read(folder, fermi):
                  (relative.min(), relative.max()), ef, origin, window)
 
 
-def read_band(directory, *, fermi=None):
+def read_band(directory, *, fermi=None, lookup_fermi=True):
     try:
-        return _read(Path(directory), fermi)
+        return _read(Path(directory), fermi, lookup_fermi)
     except StopIteration:
         raise ValueError("输入文件截断，请核对 POSCAR、KPOINTS 和 EIGENVAL") from None
     except np.linalg.LinAlgError:
