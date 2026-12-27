@@ -84,6 +84,76 @@ python3 matfigs.py band --help
 
 云端 Linux 测试不代表特定超算已实测。
 
+## 超算部署实录（无管理员权限）
+
+在超算登录节点部署时常见四个问题：系统 Python 没有 NumPy/Matplotlib、conda 是空壳、GitHub 连不上、系统没有中文字体。下面是实测走通的一条路，全部操作在自己目录内，不需要管理员权限，不影响集群正常使用。绘图在登录节点运行即可，不要提交到计算节点。
+
+### 1. 下载
+
+登录节点能连 GitHub 时直接下载 portable ZIP；连不上时在本地下载后用 SFTP/Xftp 上传到自己目录（例如 `~/tools`），解压：
+
+```bash
+mkdir -p ~/tools && cd ~/tools
+unzip matfigs-vX.Y.Z-portable.zip
+```
+
+### 2. 建专用 Python 环境
+
+先自检：
+
+```bash
+python3 ~/tools/matfigs-vX.Y.Z-portable/matfigs.py doctor
+```
+
+`doctor` 报告缺 NumPy/Matplotlib 时，不要改系统 Python，在自己目录建专用环境。若集群提供 conda：
+
+```bash
+conda create -p ~/tools/matfigs-env -c conda-forge --override-channels python=3.12 numpy matplotlib -y
+```
+
+注意：conda 默认频道（`pkgs/main`）要求接受 Anaconda 服务条款，未接受会报 `CondaToSNonInteractiveError`。上面的命令改用 conda-forge 频道并 `--override-channels`，避开该问题。系统 Python 的 venv 若报缺 `ensurepip`，同样改用 conda 方案。
+
+### 3. 补中文字体（PPT 风格需要）
+
+集群没有中文字体时，PPT 风格会自动降级为英文标注。补装 Noto Sans CJK SC（与环境同走 conda-forge，不依赖 GitHub）：
+
+```bash
+conda install -p ~/tools/matfigs-env -c conda-forge --override-channels font-ttf-noto-cjk -y
+```
+
+装好后把字体文件复制到环境内 Matplotlib 的字体目录，并删除旧字体缓存，下次运行自动重建：
+
+```bash
+cp ~/tools/matfigs-env/fonts/NotoSansCJKsc*.ttf ~/tools/matfigs-env/lib/python3.12/site-packages/matplotlib/mpl-data/fonts/ttf/
+```
+
+若出图警告找不到字重（可变字体问题），用 fontTools 把可变字体拆成 Regular/Bold 固定字重再复制：
+
+```bash
+~/tools/matfigs-env/bin/python -m fontTools.varLib.instancer ~/tools/matfigs-env/fonts/NotoSansCJKsc-VF.ttf wght=400 -o ~/tools/fonts/NotoSansCJKsc-Regular.ttf
+~/tools/matfigs-env/bin/python -m fontTools.varLib.instancer ~/tools/matfigs-env/fonts/NotoSansCJKsc-VF.ttf wght=700 -o ~/tools/fonts/NotoSansCJKsc-Bold.ttf
+```
+
+### 4. 设别名，一次配好
+
+把下面一行追加到 `~/.bashrc`（路径换成自己的实际路径），以后任意目录敲 `matfigs` 即可：
+
+```bash
+alias matfigs='MPLCONFIGDIR=$HOME/tools/.mplconfig $HOME/tools/matfigs-env/bin/python3 $HOME/tools/matfigs-vX.Y.Z-portable/matfigs.py'
+```
+
+`source ~/.bashrc` 后验证：
+
+```bash
+matfigs doctor
+```
+
+`doctor` 应报告 Python、NumPy、Matplotlib 版本和 PPT 中文字体可用。
+
+### 5. 更新版本
+
+新版 ZIP 下载（或上传）到同一目录解压，环境和字体不用重做，只改 `.bashrc` 别名里的版本号目录名，`source ~/.bashrc` 后 `matfigs doctor` 验证即可。
+
 ## 普通能带
 
 将下例中的 ../band 换成同一次计算的目录。输出相对于调用目录，父目录须存在，不覆盖已有文件。每次选择一种风格，省略 --style 时只画 PPT。
