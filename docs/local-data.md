@@ -4,7 +4,7 @@
 
 ## 能带结构
 
-普通能带和全部能带均使用同一次计算的 EIGENVAL、KPOINTS、POSCAR。路径格式与限制见 [README](../README.md)。XML 组合仅为后续计划。
+普通能带和全部能带均使用同一次计算的 EIGENVAL、KPOINTS、POSCAR。金属另保留同次计算的 OUTCAR 或 vasprun.xml 供读取费米能级，也可通过 --fermi 提供。路径格式与限制见 [README](../README.md)。从 XML 直接读取本征值仍为后续计划。
 
 |输入|用途|
 |---|---|

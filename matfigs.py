@@ -3,6 +3,8 @@ import argparse
 import os
 from pathlib import Path
 import sys
+import platform
+from importlib import import_module
 
 from matfigs import __version__
 
@@ -13,18 +15,47 @@ class Parser(argparse.ArgumentParser):
         self.exit(2, f"参数错误，请检查输入路径、-o 和单一风格 ppt 或 paper。{message}\n")
 
 
+def doctor():
+    print(f"Python {platform.python_version()}  {sys.executable}")
+    ok = True
+    for name in ("numpy", "matplotlib"):
+        try:
+            print(f"{name} {import_module(name).__version__}")
+        except Exception as exc:
+            print(f"{name} 不可用，请加载相应 Python 环境（{exc}）")
+            ok = False
+    if ok:
+        try:
+            from matfigs.band_plot import available_fonts
+            cjk, serif = available_fonts()
+            print("PPT 中文字体：", cjk or "缺失，自动使用英文标注 (DejaVu Sans)")
+            print("paper 字体：", serif or "缺失")
+            ok = bool(serif)
+        except Exception as exc:
+            print(f"字体检测失败：{exc}")
+            ok = False
+    else:
+        print("字体：绘图依赖不可用，无法检查 Matplotlib 字体")
+    return 0 if ok else 1
+
+
 def main():
     parser = Parser(prog="matfigs.py", description="离线绘制 VASP 能带", allow_abbrev=False)
     parser.add_argument("--version", action="version", version=__version__)
-    commands = parser.add_subparsers(required=True)
-    band = commands.add_parser("band", help="普通或全部能带（相对 VBM，eV）", allow_abbrev=False,
+    commands = parser.add_subparsers(required=True, dest="command")
+    commands.add_parser("doctor", help="检查 Python、绘图依赖和字体")
+    band = commands.add_parser("band", help="普通或全部能带（eV）", allow_abbrev=False,
                                description="读取同一目录的 EIGENVAL、KPOINTS 和 POSCAR",
                                epilog="示例：python matfigs.py band ./band --style paper -o band.pdf")
     band.add_argument("source", type=Path, help="计算目录或该目录中的 EIGENVAL")
-    band.add_argument("--full", action="store_true", help="显示全部能带和两个自旋通道，包含深能级")
+    band.add_argument("--full", action="store_true", help="显示全部能带和所有可用通道，包含深能级")
+    band.add_argument("--fermi", type=float, help="金属的费米能级，使用 EIGENVAL 原始能量标尺（eV）")
     band.add_argument("--style", action="append", choices=("ppt", "paper"), help="只选一次，默认 ppt")
     band.add_argument("-o", "--output", required=True, type=Path, help="新文件路径（PNG 或 PDF）")
     args = parser.parse_args()
+    os.environ["MPLBACKEND"] = "Agg"
+    if args.command == "doctor":
+        parser.exit(doctor())
     if args.style and len(args.style) != 1:
         band.error("--style 只能指定一次")
     style = args.style[0] if args.style else "ppt"
@@ -33,11 +64,10 @@ def main():
         source = source.parent
     elif not source.is_dir():
         band.error("请提供已有目录或 EIGENVAL 文件")
-    os.environ["MPLBACKEND"] = "Agg"
     try:
         from matfigs.band import read_band
         from matfigs.band_plot import render
-        data = read_band(source)
+        data = read_band(source, fermi=args.fermi)
         render(data, args.output, style, full=args.full)
     except ImportError as exc:
         parser.exit(1, f"请检查 NumPy 和 Matplotlib 环境：{exc}\n")
@@ -49,13 +79,24 @@ def main():
         parser.exit(1, "请检查输入读取权限和输出目录写入权限。\n")
     except (ValueError, OSError, IndexError, OverflowError) as exc:
         parser.exit(1, f"请检查计算文件和输出路径：{exc}\n")
-    kind = "直接" if data.direct else "间接"
-    print(f"VBM {data.vbm:.6f} eV，CBM {data.cbm:.6f} eV，路径{kind}带隙 {data.gap:.6f} eV")
+    if data.gap is not None:
+        kind = "直接" if data.direct else "间接"
+        print(f"VBM {data.vbm:.6f} eV，CBM {data.cbm:.6f} eV，路径{kind}带隙 {data.gap:.6f} eV")
+        if args.fermi is not None:
+            print("提示：绝缘体保持 VBM 零点，未使用 --fermi。", file=sys.stderr)
+    elif data.fermi is not None:
+        print(f"金属模式，费米能级 {data.fermi:.6f} eV（{data.fermi_source}）")
+    else:
+        print("警告：金属模式未找到费米能级，按原始能量出图。请提供同次计算的 OUTCAR、"
+              "vasprun.xml 或 --fermi 数值（eV）。", file=sys.stderr)
     if args.full:
         low, high = data.energy_range
-        peak = data.spin_max.argmax()
-        print(f"每自旋 {len(data.spin_max)} 条带，范围 {low:.6f} 至 {high:.6f} eV（相对 VBM）")
-        print(f"同一 k 点同带序号的最大自旋能量差 {data.spin_max[peak]:.6f} eV（第 {peak+1} 带）")
+        scale = f"相对 {data.reference}" if data.reference else "原始能量"
+        prefix = "每自旋" if data.spin_max is not None else "单通道"
+        print(f"{prefix} {data.energy.shape[-1]} 条带，范围 {low:.6f} 至 {high:.6f} eV（{scale}）")
+        if data.spin_max is not None:
+            peak = data.spin_max.argmax()
+            print(f"同一 k 点同带序号的最大自旋能量差 {data.spin_max[peak]:.6f} eV（第 {peak+1} 带）")
     print(f"{style} → {args.output}")
 
 

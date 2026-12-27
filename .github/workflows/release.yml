@@ -41,7 +41,7 @@ jobs:
       - name: Extract and test offline without a display or source imports
         run: |
           area=$(mktemp -d)
-          cp *.zip tests/smoke.py "$area/"
+          cp *.zip tests/smoke.py tests/test_bands.py "$area/"
           cd "$area"
           sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
             HOME="$area" PATH=/tmp/plot-env/bin:/usr/bin:/bin LANG=C.UTF-8 TAG="$TAG" \
@@ -50,6 +50,8 @@ jobs:
               test -z "${DISPLAY-}"
               unzip -q *.zip
               python -I smoke.py "matfigs-$TAG-portable/matfigs.py"
+              cd "matfigs-$TAG-portable"
+              python -m unittest discover -s .. -p test_bands.py -v
             '
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/')
@@ -78,12 +80,13 @@ jobs:
           test "$(sha256sum *.zip | cut -d' ' -f1)" = "$DIGEST"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" *.zip *.zip.sha256 -R "$GITHUB_REPOSITORY" \
-            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 band --full，显示深能级和两个自旋通道。累计包含普通能带与全部能带，均支持 PPT 和 paper。提交 $GITHUB_SHA。
-          已测 Ubuntu 24.04，无网无显示。运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4 和 Noto CJK。需自备这些依赖，未在实际超算测试。仅支持双自旋、整数占据、等点数路径，详见包内 README。
+            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增单通道、金属费米能级标注、英文回退、带隙窗口自适应与 doctor 自检。普通能带与全部能带均支持 PPT 和 paper。提交 $GITHUB_SHA。
+          已测 Ubuntu 24.04，无网无显示。运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4。需自备这些依赖，中文字体可选。仅支持显式等点数路径，未在实际超算测试。金属缺少费米能级时显示原始能量，详见包内 README。
           解压并查看帮助
           ~~~sh
           sha256sum -c matfigs-$GITHUB_REF_NAME-portable.zip.sha256
           unzip matfigs-$GITHUB_REF_NAME-portable.zip
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py doctor
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py --help
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py band ./band -o band.png
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py band ./band --full --style paper -o full-paper.pdf
@@ -113,6 +116,8 @@ jobs:
           test "$actual" = "$DIGEST"
           unzip -q "$archive"
           python3 "${archive%.zip}/matfigs.py" --help
+          python3 "${archive%.zip}/matfigs.py" --help | grep -F doctor
+          python3 "${archive%.zip}/matfigs.py" band --help | grep -F -- '--fermi'
           python3 "${archive%.zip}/matfigs.py" band --help | grep -F -- '--full'
           test "v$(python3 "${archive%.zip}/matfigs.py" --version)" = "$GITHUB_REF_NAME"
           echo "Verified SHA-256 $actual" | tee -a "$GITHUB_STEP_SUMMARY"

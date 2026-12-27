@@ -27,6 +27,7 @@ def check(root, launcher):
         return result.stdout if ok else result.stderr
 
     run("--help")
+    assert "matplotlib" in run("doctor")
     run("band", "--help")
     assert "间接带隙 3.000000" in run("band", source.name, "-o", "default.png")
     assert {p.name for p in root.iterdir()} == {source.name, "default.png"}
@@ -52,7 +53,15 @@ def check(root, launcher):
     if os.name == "posix" and os.getuid() != 0:
         assert "权限" in run("band", source, "-o", "/root/denied.png", ok=False)
     eig.write_text(raw.replace("1 1\n2 4", "0.5 1\n2 4"), encoding="utf8")
-    assert "部分占据" in run("band", source, "-o", "bad.png", ok=False)
+    metal = run("band", source, "--fermi", "1.5", "-o", "metal.png")
+    assert "费米能级 1.500000" in metal and "带隙" not in metal
+    single = raw.replace("1 1 1 2\n", "1 1 1 1\n")
+    import re
+    single = re.sub(r"(?m)^1 (-?\d+) \1 1 1$", r"1 \1 2", single)
+    single = re.sub(r"(?m)^2 (\d+) \1 0 0$", r"2 \1 0", single)
+    eig.write_text(single, encoding="utf8")
+    info = run("band", source, "--full", "-o", "single.png")
+    assert "间接带隙 3.000000" in info and "单通道" in info and "自旋" not in info
     eig.write_text(raw[:-20], encoding="utf8")
     run("band", source, "-o", "bad.png", ok=False)
     assert "POSCAR" in run("band", root, "-o", "bad.png", ok=False)
