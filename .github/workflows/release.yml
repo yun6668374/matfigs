@@ -41,7 +41,7 @@ jobs:
       - name: Extract and test offline without a display or source imports
         run: |
           area=$(mktemp -d)
-          cp *.zip tests/smoke.py tests/test_bands.py tests/test_dos.py tests/test_combo.py "$area/"
+          cp *.zip tests/smoke.py tests/test_bands.py tests/test_dos.py tests/test_combo.py tests/test_conv.py "$area/"
           cd "$area"
           sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
             HOME="$area" PATH=/tmp/plot-env/bin:/usr/bin:/bin LANG=C.UTF-8 TAG="$TAG" \
@@ -80,7 +80,7 @@ jobs:
           test "$(sha256sum *.zip | cut -d' ' -f1)" = "$DIGEST"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" *.zip *.zip.sha256 -R "$GITHUB_REPOSITORY" \
-            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 combo，核对独立目录的结构与能量参考，并排绘制能带和总态密度。默认按两侧 VBM 对齐。累计包含普通与全部能带、总态密度、元素与轨道投影、总态与分波组合、PPT 和 paper、英文回退与 doctor 自检。提交 $GITHUB_SHA。
+            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 conv，从 OSZICAR 绘制单次计算的电子步或离子步能量变化。累计包含能带与总态密度两联、普通与全部能带、总态密度、元素与轨道投影、总态与分波组合、PPT 和 paper、英文回退与 doctor 自检。提交 $GITHUB_SHA。
           已测 Ubuntu 24.04，无网无显示。运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4。需自备这些依赖，中文字体可选。绘制能带需要与路径匹配的 EIGENVAL，自动网格不能替代能带路径。未在实际超算测试，详见包内 README。
           解压并查看帮助
           ~~~sh
@@ -95,6 +95,7 @@ jobs:
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py dos ./dos --orbitals --style paper -o orbitals.pdf
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py dos ./dos --combined --style ppt -o combined.png
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py dos ./dos --combined --style paper -o combined.pdf
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py conv ./static -o conv.png
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py combo --band-dir ./band --dos-dir ./dos -o combo.png
           ~~~
           SHA-256 $DIGEST"
@@ -129,6 +130,7 @@ jobs:
           python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--pdos'
           python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--orbitals'
           python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--combined'
+          python3 "${archive%.zip}/matfigs.py" conv --help | grep -F -- '--segment'
           python3 "${archive%.zip}/matfigs.py" combo --help | grep -F -- '--dos-shift'
           test "v$(python3 "${archive%.zip}/matfigs.py" --version)" = "$GITHUB_REF_NAME"
           echo "Verified SHA-256 $actual" | tee -a "$GITHUB_STEP_SUMMARY"

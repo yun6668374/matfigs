@@ -76,6 +76,14 @@ def main():
     combo.add_argument("--window", type=float, nargs=2, help="相对零点的共享能窗（eV）")
     combo.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
     combo.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
+    conv = commands.add_parser("conv", help="OSZICAR 单次计算能量变化", allow_abbrev=False)
+    conv.add_argument("source", type=Path, help="目录或 OSZICAR 文件")
+    conv.add_argument("--steps", choices=("auto", "electronic", "ionic"), default="auto",
+                      help="自动选择，或指定电子步、离子步")
+    conv.add_argument("--field", choices=("E", "E0", "F"), help="电子 E 或离子 E0、F")
+    conv.add_argument("--segment", type=int, help="从 1 起的电子循环或离子段，默认最后一段")
+    conv.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
+    conv.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
     args = parser.parse_args()
     os.environ["MPLBACKEND"] = "Agg"
     if args.command == "doctor":
@@ -84,13 +92,27 @@ def main():
         commands.choices[args.command].error("--style 只能指定一次")
     style = args.style[0] if args.style else "ppt"
     source = getattr(args, "source", None)
-    if args.command in ("dos", "combo"):
+    if args.command in ("dos", "combo", "conv"):
         pass
     elif source.is_file() and source.name == "EIGENVAL":
         source = source.parent
     elif not source.is_dir():
         band.error("请提供已有目录或 EIGENVAL 文件")
     try:
+        if args.command == "conv":
+            from matfigs.conv import read_conv, render_conv
+            curve = read_conv(source, args.steps, args.field, args.segment)
+            for note in curve.notes:
+                print(note, file=sys.stderr)
+            kind = "电子步" if curve.field == "E" else "离子步"
+            print(curve.source, kind, len(curve.steps), f"第 {curve.steps[-1]} 步",
+                  f"{curve.field} = {curve.energy[-1]:.12g} eV")
+            for key, value in curve.summary.items():
+                if value is not None:
+                    print(f"所选段对应汇总 {key} = {value:.12g} eV")
+            render_conv(curve, args.output, style)
+            print(f"{style} → {args.output}")
+            return
         if args.command == "combo":
             from matfigs.combo import read_combo, render_combo
             pair = read_combo(args.band_dir, args.dos_dir, reference=args.reference,

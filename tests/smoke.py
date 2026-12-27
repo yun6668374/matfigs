@@ -100,6 +100,13 @@ def check(root, launcher):
     run(*pair, "--style", "paper", "-o", "pair.pdf")
     run(*pair, "--style", "paper", "--style", "ppt", "-o", "bad.png", ok=False)
     run(*pair, "-o", "pair.png", ok=False)
+    (source / "OSZICAR").write_text("DAV: 1 8\nDAV: 2 -3\n1 F=-3 E0=-2.8\n")
+    run("conv", source, "-o", "conv.png")
+    run("conv", source, "--style", "ppt", "-o", "conv-ppt.png")
+    assert (root / "conv.png").read_bytes() == (root / "conv-ppt.png").read_bytes()
+    run("conv", source, "--steps", "ionic", "--style", "paper", "-o", "conv.pdf")
+    run("conv", source, "--style", "paper", "--style", "ppt", "-o", "bad.png", ok=False)
+    run("conv", source, "-o", "conv.png", ok=False)
     print("Smoke tests passed")
 
 

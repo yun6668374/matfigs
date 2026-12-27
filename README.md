@@ -1,5 +1,19 @@
 # matfigs
 
+## 单次计算的能量变化
+
+~~~sh
+python matfigs.py conv ./static --style ppt -o electronic.png
+python matfigs.py conv ./relax/OSZICAR --steps ionic --field E0 --style paper -o ionic.pdf
+python matfigs.py conv ./run.log --steps electronic --segment 2 -o cycle2.png
+~~~
+
+读取目录下的 OSZICAR 或指定的同格式文件。每次只画一个序列，默认 PPT。横轴保留原步号，纵轴减去所示序列最后一个有效值，图上另列该值的绝对读数（eV）。有空间时放大变化较小的尾段。
+
+- --steps electronic 取电子迭代行的 E（eV/计算胞）。遇离子汇总或电子步号不再递增就另起一轮。--steps ionic 取离子汇总，能差换算成 meV/计算胞。离子步号重复、回退或中断后电子步重新计数时分段。--segment 从 1 起，默认最后一轮或一段。重启后若编号连续且无可见边界，无法自动区分，请分别指定各次运行的文件。
+- 自动选择时，末段只有一次汇总且有对应电子记录，或末轮电子记录还没有汇总，优先展示该轮有效电子步。多步优化通常展示离子步。单个离子点也可以显式绘制。步号跳跃处断线，缺项会提示。仅凭 OSZICAR 不能判定力已收敛，也无法识别恰好截在完整数字后的中断。
+- --field E 指定电子步，--field E0 或 F 指定离子步。按 [VASP OSZICAR 说明](https://www.vasp.at/wiki/index.php/OSZICAR)，F 是自由能，E0 通常为展宽趋零的能量，纯机器学习力场步的 E0 与 F 相同。默认优先 E0，整段缺 E0 或末步缺 E0 且 F 完整时提示并统一用 F。显式指定字段不会替换。不把 dE、d eps 或分子动力学汇总中含动能的 E 当作曲线值。未按化学式单元归一化。
+
 ## 能带与总态密度两联
 
 ~~~sh
@@ -86,12 +100,12 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 
 ## 离线运行
 
-从 [v0.9.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.9.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
+从 [v0.10.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.10.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
 
 ```sh
-sha256sum -c matfigs-v0.9.0-portable.zip.sha256
-unzip matfigs-v0.9.0-portable.zip
-cd matfigs-v0.9.0-portable
+sha256sum -c matfigs-v0.10.0-portable.zip.sha256
+unzip matfigs-v0.10.0-portable.zip
+cd matfigs-v0.10.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help
