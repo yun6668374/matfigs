@@ -26,6 +26,8 @@ class Bands:
     ic: int
     direct: bool
     splitting: float
+    spin_max: np.ndarray  # maximum absolute spin difference per band along the path (eV)
+    energy_range: tuple[float, float]  # relative to VBM (eV)
 
 
 def _path(folder):
@@ -120,9 +122,11 @@ def _read(folder):
     direct = np.any(np.all(abs(delta - np.rint(delta)) < 1e-8, axis=-1))
     relative = energy - v
     visible = ((relative >= -10) & (relative <= 8)).any(axis=0)
-    split = abs(energy[0] - energy[1])[visible].max()
+    differences = abs(energy[0] - energy[1])
+    split = differences[visible].max()
     return Bands(folder, system, reciprocal, k, energy, occ, relative, segments,
-                 x, ticks, labels, v, c, c-v, vi[0], ci[0], bool(direct), split)
+                 x, ticks, labels, v, c, c-v, vi[0], ci[0], bool(direct), split,
+                 differences.max(axis=0), (relative.min(), relative.max()))
 
 
 def read_band(directory):

@@ -78,14 +78,15 @@ jobs:
           test "$(sha256sum *.zip | cut -d' ' -f1)" = "$DIGEST"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" *.zip *.zip.sha256 -R "$GITHUB_REPOSITORY" \
-            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "普通能带，PPT 双面板和 paper 单面板。提交 $GITHUB_SHA。
-          已测 Ubuntu 24.04，无网无显示，Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4、Noto CJK。需自备这些依赖，未在实际超算测试。仅支持双自旋等点数路径，详见包内 README。
+            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 band --full，显示深能级和两个自旋通道。累计包含普通能带与全部能带，均支持 PPT 和 paper。提交 $GITHUB_SHA。
+          已测 Ubuntu 24.04，无网无显示。运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4 和 Noto CJK。需自备这些依赖，未在实际超算测试。仅支持双自旋、整数占据、等点数路径，详见包内 README。
           解压并查看帮助
           ~~~sh
           sha256sum -c matfigs-$GITHUB_REF_NAME-portable.zip.sha256
           unzip matfigs-$GITHUB_REF_NAME-portable.zip
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py --help
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py band ./band -o band.png
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py band ./band --full --style paper -o full-paper.pdf
           ~~~
           SHA-256 $DIGEST"
   verify:
@@ -112,4 +113,6 @@ jobs:
           test "$actual" = "$DIGEST"
           unzip -q "$archive"
           python3 "${archive%.zip}/matfigs.py" --help
+          python3 "${archive%.zip}/matfigs.py" band --help | grep -F -- '--full'
+          test "v$(python3 "${archive%.zip}/matfigs.py" --version)" = "$GITHUB_REF_NAME"
           echo "Verified SHA-256 $actual" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -14,13 +14,14 @@ class Parser(argparse.ArgumentParser):
 
 
 def main():
-    parser = Parser(prog="matfigs.py", description="离线绘制 VASP 普通能带", allow_abbrev=False)
+    parser = Parser(prog="matfigs.py", description="离线绘制 VASP 能带", allow_abbrev=False)
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(required=True)
-    band = commands.add_parser("band", help="普通能带（相对 VBM，eV）", allow_abbrev=False,
+    band = commands.add_parser("band", help="普通或全部能带（相对 VBM，eV）", allow_abbrev=False,
                                description="读取同一目录的 EIGENVAL、KPOINTS 和 POSCAR",
                                epilog="示例：python matfigs.py band ./band --style paper -o band.pdf")
     band.add_argument("source", type=Path, help="计算目录或该目录中的 EIGENVAL")
+    band.add_argument("--full", action="store_true", help="显示全部能带和两个自旋通道，包含深能级")
     band.add_argument("--style", action="append", choices=("ppt", "paper"), help="只选一次，默认 ppt")
     band.add_argument("-o", "--output", required=True, type=Path, help="新文件路径（PNG 或 PDF）")
     args = parser.parse_args()
@@ -37,7 +38,7 @@ def main():
         from matfigs.band import read_band
         from matfigs.band_plot import render
         data = read_band(source)
-        render(data, args.output, style)
+        render(data, args.output, style, full=args.full)
     except ImportError as exc:
         parser.exit(1, f"请检查 NumPy 和 Matplotlib 环境：{exc}\n")
     except FileExistsError:
@@ -50,6 +51,11 @@ def main():
         parser.exit(1, f"请检查计算文件和输出路径：{exc}\n")
     kind = "直接" if data.direct else "间接"
     print(f"VBM {data.vbm:.6f} eV，CBM {data.cbm:.6f} eV，路径{kind}带隙 {data.gap:.6f} eV")
+    if args.full:
+        low, high = data.energy_range
+        peak = data.spin_max.argmax()
+        print(f"每自旋 {len(data.spin_max)} 条带，范围 {low:.6f} 至 {high:.6f} eV（相对 VBM）")
+        print(f"同一 k 点同带序号的最大自旋能量差 {data.spin_max[peak]:.6f} eV（第 {peak+1} 带）")
     print(f"{style} → {args.output}")
 
 

@@ -35,6 +35,17 @@ def check(root, launcher):
     run("band", source, "--style", "paper", "-o", root / "论文 图.pdf")
     assert (root / "论文 图.pdf").read_bytes().startswith(b"%PDF")
     assert len(list(root.iterdir())) == 4
+    # A split outside the ordinary window must still be reported in full mode.
+    deep = raw.replace("1 -1 -1 1 1", "1 -40 -40.25 1 1")
+    eig.write_text(deep, encoding="utf8")
+    info = run("band", source, "--full", "-o", "all.png")
+    assert "-40.250000" in info and "0.250000 eV" in info
+    run("band", source, "--full", "--style", "ppt", "-o", "all-ppt.png")
+    assert (root / "all.png").read_bytes() == (root / "all-ppt.png").read_bytes()
+    run("band", eig, "--full", "--style", "paper", "-o", "all-paper.pdf")
+    assert (root / "all-paper.pdf").read_bytes().startswith(b"%PDF")
+    assert len(list(root.iterdir())) == 7
+    eig.write_text(raw, encoding="utf8")
     run("band", source, "-o", "ppt.png", ok=False)
     for styles in [("both",), ("ppt", "--style", "paper"), ("ppt", "--style", "ppt")]:
         run("band", source, "--style", *styles, "-o", "bad.png", ok=False)

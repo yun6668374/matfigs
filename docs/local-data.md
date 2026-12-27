@@ -4,7 +4,7 @@
 
 ## 能带结构
 
-v0.1.0 使用同一次计算的 EIGENVAL、KPOINTS、POSCAR。路径格式与限制见 [README](../README.md)。XML 组合仅为后续计划。
+普通能带和全部能带均使用同一次计算的 EIGENVAL、KPOINTS、POSCAR。路径格式与限制见 [README](../README.md)。XML 组合仅为后续计划。
 
 |输入|用途|
 |---|---|

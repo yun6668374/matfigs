@@ -16,7 +16,7 @@ def _label(label):
     return "$" + "|".join(map(symbol, label.split("|"))) + "$"
 
 
-def _bands(ax, data, limits, width, paper=False):
+def _bands(ax, data, limits, width, paper=False, full=False):
     ax.set(xlim=(0, data.x[-1]), ylim=limits)
     ax.set_xticks(data.ticks, [_label(s) for s in data.labels])
     for x, label in zip(data.ticks[1:], data.labels[1:]):
@@ -25,6 +25,21 @@ def _bands(ax, data, limits, width, paper=False):
         else:
             cut = "|" in label
             ax.axvline(x, color="#555555" if cut else "#B3B3B3", lw=1 if cut else .7)
+    if full:
+        handles = []
+        colors = ("black", "#AD2020") if paper else ("#1F77B4", "#D62728")
+        for i, spin in enumerate(data.relative):
+            for seg in data.segments:
+                lines = ax.plot(data.x[seg], spin[seg], zorder=2.2 + i*.1,
+                                color=colors[i],
+                                lw=width * (.9 if i else 1), alpha=.9 if i else 1,
+                                ls=(0, (3.7, 1.7)) if i else "-")
+            handles.append(lines[0])
+        labels = ("Spin up", "Spin down") if paper else ("自旋向上", "自旋向下")
+        ax.legend(handles, labels, loc="center right", bbox_to_anchor=(.98 if paper else .988, .34),
+                  frameon=paper, facecolor="#FFF9AE", edgecolor="none", framealpha=.95,
+                  fontsize=7.5 if paper else 9.5, handlelength=1.9)
+        return
     spins = data.relative[:1] if data.splitting < 1e-4 else data.relative
     for seg in data.segments:
         for i, spin in enumerate(spins):
@@ -56,13 +71,52 @@ def _gap(ax, data, paper=False):
                 color="black" if paper else "#222222")
 
 
-def _ppt(data):
-    fig = Figure(figsize=(2203/300, 2480/300), dpi=300)
+def _title(data):
     title = data.system.removesuffix(" bands")
     parts = title.split()
     if len(parts) == 3:
         formula = re.sub(r"(\d+)", r"$_{\1}$", parts[0])
         title = f"{formula} ({parts[1]}, {parts[2]})"
+    return title
+
+
+def _full_limits(data):
+    low, high = data.energy_range
+    return np.floor(low)-1, np.ceil(high)+1
+
+
+def _full_ppt(data):
+    fig = Figure(figsize=(2306/300, 1509/300), dpi=300)
+    fig.text(.485, 1-60/1509, _title(data) + " 全部能带（自旋极化）",
+             ha="center", va="center", size=13)
+    ax = fig.add_axes([197/2306, 234/1509, 2064/2306, 1072/1509])
+    low, _ = data.energy_range
+    deep = "（含深能级）" if low < -10 else ""
+    ax.set_title(f"全部 {len(data.spin_max)} 条能带{deep}", loc="left", size=12.5, pad=6)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.set_axisbelow(True)
+    ax.yaxis.set_major_formatter("{x:g}")
+    ax.grid(axis="y", color="#EAEAEA", lw=.5)
+    ax.axhline(0, color="#888888", lw=.85, dashes=(4, 3.2))
+    ax.set_ylabel(r"$E-E_{\mathrm{VBM}}$ (eV)", size=12, labelpad=1)
+    ax.tick_params(axis="x", labelsize=12)
+    ax.set_xlabel("波矢路径", size=12)
+    _bands(ax, data, _full_limits(data), 1, full=True)
+    peaks = np.flatnonzero(data.spin_max >= 1e-4)
+    if 0 < len(peaks) <= 2:
+        indices = "、".join(str(i+1) for i in peaks)
+        values = "、".join(f"{data.spin_max[i]:.3f}" for i in peaks)
+        note = f"第 {indices} 带的最大自旋能量差为 {values} eV"
+    else:
+        note = f"全路径最大自旋能量差为 {data.spin_max.max():.6f} eV"
+    fig.text(220/2306, 52/1509, f"注：{note}；最低能级相对 VBM 为 {low:.2f} eV。",
+             color="#555555", va="center", size=8.5)
+    return fig
+
+
+def _ppt(data):
+    fig = Figure(figsize=(2203/300, 2480/300), dpi=300)
+    title = _title(data)
     fig.text(1075/2203, 1-62/2480, title + " 能带结构", ha="center", va="center", size=14)
     for zoom, top, height, limits, heading in [
         (False, 193, 1339, (-10, 8), "(a) 能带结构（相对 VBM）"),
@@ -97,23 +151,25 @@ def _ppt(data):
     return fig
 
 
-def _paper(data):
+def _paper(data, full=False):
     fig = Figure(figsize=(85/25.4, 65/25.4), dpi=300)
     ax = fig.add_axes([.153, .115, .819, .86])
-    limits = (-10, 8)
+    limits = _full_limits(data) if full else (-10, 8)
     gradient = np.linspace([255, 255, 246], [255, 245, 138], 512)[:, None, :]/255
     ax.imshow(gradient, origin="upper", aspect="auto", extent=(0, data.x[-1], *limits))
-    _bands(ax, data, limits, .65, paper=True)
-    ax.set_yticks(range(-10, 9, 2))
+    _bands(ax, data, limits, .65, paper=True, full=full)
+    if not full:
+        ax.set_yticks(range(-10, 9, 2))
     ax.set_ylabel(r"$E-E_{\mathrm{VBM}}$ (eV)", size=10, weight="bold")
     ax.tick_params(direction="in", labelsize=7.5, length=2.5)
     for spine in ax.spines.values():
         spine.set_linewidth(1.1)
-    _gap(ax, data, paper=True)
+    if not full:
+        _gap(ax, data, paper=True)
     return fig
 
 
-def render(data, output, style="ppt"):
+def render(data, output, style="ppt", *, full=False):
     if style not in ("ppt", "paper"):
         raise ValueError("风格只能选择 ppt 或 paper")
     dest = Path(output)
@@ -129,6 +185,9 @@ def render(data, output, style="ppt"):
         raise ValueError("缺少绘图字体，请安装 " + " 或 ".join(candidates))
     with mpl.rc_context({"font.family": family, "pdf.fonttype": 42,
                          "mathtext.fontset": "stix" if style == "paper" else "dejavusans"}):
-        fig = _ppt(data) if style == "ppt" else _paper(data)
+        if style == "ppt":
+            fig = _full_ppt(data) if full else _ppt(data)
+        else:
+            fig = _paper(data, full=full)
         with dest.open("xb") as stream:
             fig.savefig(stream, format=fmt, dpi=300)
