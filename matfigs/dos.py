@@ -1,4 +1,4 @@
-"""Cell total DOS in states/eV. Keep both physical spin channels unsigned."""
+"""Cell DOS in states/eV. Apply spin display signs only when plotting."""
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -10,7 +10,7 @@ import numpy as np
 @dataclass
 class Dos:
     energy: np.ndarray
-    density: np.ndarray
+    density: np.ndarray | None
     counts: np.ndarray | None
     fermi: float | None
     source: str
@@ -18,6 +18,13 @@ class Dos:
     method: str
     edges: tuple | None
     criterion: str
+    projected: dict | None = None  # element -> (energy, spin), site and orbital sum
+    sites: tuple = ()
+    projection_info: str = ""
+
+    @property
+    def channels(self):
+        return (self.density if self.density is not None else next(iter(self.projected.values()))).shape[1]
 
     @property
     def zero(self):
@@ -36,9 +43,62 @@ def numbers(line):
     return [float(s) for s in line.upper().replace("D", "E").split()]
 
 
-def _car(path):
+def _expand(labels, counts):
+    if len(labels) != len(counts) or any(n < 0 for n in counts):
+        raise ValueError("元素名与原子数不匹配，请核对同次计算的结构")
+    return tuple(el for el, n in zip(labels, counts) for _ in range(n))
+
+
+def _structure(path):
     with path.open(encoding="utf8", errors="replace") as f:
-        for _ in range(4):
+        for _ in range(5):
+            f.readline()
+        labels = f.readline().split("!")[0].split()
+        if not labels or labels[0].isdigit():
+            raise ValueError("结构缺元素名，请用 --structure 指定同次计算带元素名的结构")
+        return _expand(labels, list(map(int, f.readline().split("!")[0].split())))
+
+
+def _check_grid(a, grid, index, ion):
+    if (a.ndim != 2 or a.shape[1] <= index or not np.isfinite(a).all() or
+            not np.array_equal(a[:, index], grid)):
+        raise ValueError(f"位点 {ion} 数值无效或网格与总 DOS 的 {len(grid)} 点不一致")
+
+
+def _car_projection(f, sites, grid, spins, header, mode):
+    curves = {}
+    width = None
+    for ion, el in enumerate(sites, 1):
+        block = f.readline().split()
+        if not block:
+            raise ValueError(f"DOSCAR 缺位点 {ion} 投影，请指定含投影的文件")
+        if numbers(" ".join(block[:4])) != numbers(" ".join(header[:4])):
+            raise ValueError(f"DOSCAR 位点 {ion} 块头与总 DOS 不一致，请核对能量和 NEDOS")
+        a = np.array([numbers(f.readline()) for _ in grid])
+        _check_grid(a, grid, 0, ion)
+        n = a.shape[1]-1
+        if width is not None and width != n:
+            raise ValueError(f"位点 {ion} 投影列数 {n}，预期 {width}")
+        width = n
+        # VASP writes adjacent components per orbital. 16 values can also
+        # mean four noncollinear spdf groups, so require an explicit choice.
+        if spins == 1 and n == 16 and mode is None:
+            raise ValueError("16 列可能为 16 轨道或 4 组非共线分量，请用 --components 1 或 4 或 XML")
+        components = mode or (4 if spins == 1 and n in (12, 36, 64) else spins)
+        if (components not in (spins, 4) or (components == 4 and spins != 1)
+                or n not in (components*i for i in (1, 2, 3, 4, 9, 16))):
+            raise ValueError(f"位点 {ion} 的 {n} 列投影无法匹配 {spins} 个总量通道，请使用 XML")
+        values = a[:, 1:].reshape(len(grid), -1, components)[:, :, :spins].sum(axis=1)
+        curves[el] = curves.get(el, 0) + values
+    if any(line.strip() for line in f):
+        raise ValueError("DOSCAR 有多余投影块，请核对结构和位点数")
+    return curves, f"{width//components} 轨道 × {components} 分量"
+
+
+def _car(path, pdos, structure, mode):
+    with path.open(encoding="utf8", errors="replace") as f:
+        first = f.readline().split()
+        for _ in range(3):
             f.readline()
         title = f.readline().strip()
         header = f.readline().split()
@@ -52,11 +112,24 @@ def _car(path):
             if len(row) not in (3, 5) or (rows and len(row) != len(rows[0])):
                 raise ValueError(f"DOSCAR 总量第 {i+1}/{n} 行有 {len(row)} 列，需一致的 3 或 5 列")
             rows.append(row)
+        projection = None, (), ""
+        if pdos and n >= 2:
+            pos = Path(structure) if structure else path.with_name("POSCAR")
+            if not structure and not pos.exists() and path.with_name("CONTCAR").exists():
+                pos = path.with_name("CONTCAR")
+            if not pos.is_file():
+                raise ValueError("DOSCAR 无元素名，请用 --structure 指定同次计算的 POSCAR 或 CONTCAR")
+            sites = _structure(pos)
+            expected = int(first[1] if len(first) > 1 else first[0])
+            if not sites or len(sites) != expected:
+                raise ValueError(f"{pos.name} 有 {len(sites)} 个原子，DOSCAR 需 {expected} 个")
+            curves, info = _car_projection(f, sites, np.array(rows)[:, 0], (len(rows[0])-1)//2, header, mode)
+            projection = curves, sites, f"{pos.name} 顺序（请核实同次计算），{info}"
     if n < 2:
         raise ValueError(f"NEDOS={n}，至少需要两个能量点")
     a = np.array(rows)
     k = (a.shape[1]+1)//2
-    return a[:, 0], a[:, 1:k], a[:, k:], ef, title, "", None
+    return a[:, 0], a[:, 1:k], a[:, k:], ef, title, "", None, projection
 
 
 def _total(block):
@@ -101,8 +174,113 @@ def _hubbard(params, elements):
                      for el, orb, a, b in zip(elements, l, u, j) if 0 <= orb <= 3)
 
 
-def _xml(path):
-    # Discard projections and previous steps. Never carry eigenvalues across steps.
+def _atom_rows(node):
+    fields = [(f.text or "").strip().lower() for f in node.findall("field")]
+    return [dict(zip(fields, [(c.text or "").strip() for c in r]))
+            for r in node.findall("set/rc")]
+
+
+def _site_labels(atoms, types):
+    names = [r.get("element", "") for r in types]
+    sites = []
+    for row in atoms:
+        el = row.get("element")
+        if names and "atomtype" in row:
+            t = int(row["atomtype"])
+            if not 1 <= t <= len(names) or (el and names[t-1] and el != names[t-1]):
+                raise ValueError(f"XML 位点 {len(sites)+1} 的元素与 atomtype {t} 不符")
+            el = el or names[t-1]
+        sites.append(el)
+    if types and all("atomspertype" in r for r in types):
+        expanded = _expand(names, [int(r["atomspertype"]) for r in types])
+        if sites and sorted(sites) != sorted(expanded):
+            raise ValueError("XML atoms 和 atomtypes 的元素计数冲突")
+        if not sites:
+            sites = expanded
+    if not sites or not all(sites):
+        raise ValueError("XML 缺位点元素映射，请核对 atominfo 或使用 DOSCAR 和结构文件")
+    return tuple(sites)
+
+
+def _index(node, kind, fallback):
+    label = node.get("comment", "").strip().lower()
+    if not label:
+        return fallback
+    match = re.fullmatch(kind + r"\s*(\d+)", label)
+    if not match:
+        raise ValueError(f"无法确认 {kind} 编号 {label}")
+    return int(match[1])
+
+
+class _Partial:
+    """Reduce one XML ion at a time, keeping only element curves."""
+    def __init__(self, atoms, types):
+        self.atoms, self.types = atoms, types
+        self.fields, self.seen, self.curves = [], set(), {}
+        self.error = self.grid = self.components = None
+
+    def add(self, node):
+        if not self.seen:
+            self.sites = _site_labels(self.atoms, self.types)
+            if self.fields.count("energy") != 1 or len(set(self.fields)) != len(self.fields):
+                raise ValueError(f"XML 投影字段缺 energy 或重复 {self.fields}")
+            self.energy = self.fields.index("energy")
+            self.cols = [i for i, name in enumerate(self.fields)
+                         if name not in ("energy", "tot", "total", "integrated", "dos")]
+            for i in self.cols:
+                name = self.fields[i]
+                if not re.match(r"^\d*[spdfgh]", name) and name not in ("x2-y2", "x2", "z2", "xy", "yz", "xz"):
+                    raise ValueError(f"XML 位点字段 {name} 无法确认为轨道，请核对 partial")
+            for shell in ("p", "d", "f"):
+                if shell in self.fields and any(s.startswith(shell) and s != shell for s in self.fields):
+                    raise ValueError(f"XML 同时含 {shell} 和分轨道，无法确认求和范围")
+            if not self.cols:
+                self.cols = [i for i, name in enumerate(self.fields) if name in ("total", "tot", "dos")]
+            if not self.cols:
+                raise ValueError("XML partial 缺轨道或位点总投影")
+        ion = _index(node, "ion", len(self.seen)+1)
+        if ion in self.seen or not 1 <= ion <= len(self.sites):
+            raise ValueError(f"XML 位点 {ion} 重复或超出 1–{len(self.sites)}")
+        self.seen.add(ion)
+        el = self.sites[ion-1]
+        groups = node.findall("set") or [node]
+        parts = {_index(g, "spin", i): g for i, g in enumerate(groups, 1)}
+        n = len(groups)
+        if (n not in (1, 2, 4) or self.components not in (None, n)
+                or set(parts) != set(range(1, n+1))):
+            raise ValueError(f"XML 位点 {ion} 自旋分量不一致 {list(parts)}")
+        self.components = n
+        channels = []
+        for i in range(1, n+1):
+            a = np.array([numbers(r.text or "") for r in parts[i].findall("r")])
+            if a.ndim != 2 or a.shape[1] != len(self.fields):
+                raise ValueError(f"XML 位点 {ion} 分量 {i} 需要 {len(self.fields)} 列")
+            if self.grid is None:
+                self.grid = a[:, self.energy]
+            _check_grid(a, self.grid, self.energy, ion)
+            if n != 4 or i == 1:
+                channels.append(a[:, self.cols].sum(axis=1))
+        self.curves[el] = self.curves.get(el, 0) + np.column_stack(channels)
+
+    def finish(self, e, d):
+        if self.error:
+            raise ValueError(self.error)
+        if not self.seen:
+            raise ValueError("XML 所选步缺 partial 位点投影，请指定含投影的计算结果")
+        if len(self.seen) != len(self.sites):
+            raise ValueError(f"XML 有 {len(self.seen)} 组投影，需 {len(self.sites)} 个位点")
+        if d is not None and (not np.array_equal(e, self.grid)
+                              or (2 if self.components == 2 else 1) != d.shape[1]):
+            raise ValueError("XML 投影与总 DOS 的网格或自旋通道不符")
+        names = ", ".join(self.fields[i] for i in self.cols)
+        return {el: self.curves[el] for el in self.sites}, self.sites, f"{names} × {self.components} 分量"
+
+
+def _xml(path, pdos, structure, mode):
+    if structure or mode:
+        raise ValueError("--structure 和 --components 仅用于 DOSCAR，XML 使用内置映射")
+    atoms, types = [], []
+    partial = None
     result = eig = None
     title = method = mesh = ""
     params, elements = {}, []
@@ -116,9 +294,24 @@ def _xml(path):
                 if tag == "calculation":
                     eig = None
                     blocks = []
+                if pdos and stack[-2:] == ["calculation", "dos"]:
+                    partial = _Partial(atoms, types)
                 continue
             name = node.get("name")
             value = (node.text or "").strip()
+            if pdos and tag == "array" and name == "atoms":
+                atoms = _atom_rows(node)
+            if pdos and tag == "array" and name == "atomtypes":
+                types = _atom_rows(node)
+            if partial and stack[-4:] == ["dos", "partial", "array", "field"]:
+                partial.fields.append(value.lower())
+            if partial and stack[-5:] == ["dos", "partial", "array", "set", "set"]:
+                if not partial.error:
+                    try:
+                        partial.add(node)
+                    except ValueError as exc:
+                        partial.error = str(exc)
+                node.clear()
             if tag == "i" and name == "SYSTEM":
                 title = value
             if tag == "i" and name == "NEDOS":
@@ -145,21 +338,27 @@ def _xml(path):
             if tag == "calculation" and blocks:
                 if len(blocks) > 1:
                     raise ValueError("同一步有多个 dos 块，请明确选用对应 DOSCAR")
-                result = blocks[0], eig
-            if not ({"incar", "atominfo", "generation", "dos", "eigenvalues"} & set(stack)) or "partial" in stack:
+                result = blocks[0], eig, partial
+            if (not ({"incar", "atominfo", "generation", "dos", "eigenvalues"} & set(stack))
+                    or ("partial" in stack and not pdos)):
                 node.clear()
             stack.pop()
     except ET.ParseError as exc:
         raise ValueError(f"XML 不完整，请核对文件或指定 DOSCAR ({exc})") from exc
     if result is None:
         raise ValueError("XML 没有 calculation/dos，请指定含总 DOS 的文件")
-    block, eig = result
+    block, eig, partial = result
     raw = block.findtext("i[@name='efermi']", "").strip()
-    e, d, integrated = _total(block)
+    if pdos and block.find("total") is None:
+        e, d, integrated = partial.grid, None, None
+        projection = partial.finish(e, d)
+    else:
+        e, d, integrated = _total(block)
+        projection = partial.finish(e, d) if pdos else (None, (), "")
     if nedos and len(e) != nedos:
         raise ValueError(f"XML 总量有 {len(e)} 点，与 NEDOS={nedos} 不符")
     return e, d, integrated, numbers(raw)[0] if raw else None, title, " · ".join(
-        s for s in (method, _hubbard(params, elements), mesh) if s), eig
+        s for s in (method, _hubbard(params, elements), mesh) if s), eig, projection
 
 
 def _edges(e, d, ef, eig, threshold):
@@ -196,6 +395,8 @@ def _edges(e, d, ef, eig, threshold):
                 if v <= ef <= c and c > v:
                     return (v, c), "同一步 eigenvalues 满占据最高值及空态最低值（容差 1e-4）"
                 return None, "占据态重叠或 EF 不在带边之间"
+    if d is None:
+        return None, "缺总 DOS 和可用本征值，未估算带边"
     signal = np.max(abs(d), axis=1)
     rule = f"无可用本征值，网格估计，任一通道 |DOS| > {threshold:g} states/eV 的最近两侧点"
     if np.interp(ef, e, signal) <= threshold:
@@ -206,23 +407,27 @@ def _edges(e, d, ef, eig, threshold):
     return None, rule + "，EF 有态或两侧证据不足"
 
 
-def read_dos(source, threshold=0., fermi=None):
+def read_dos(source, threshold=0., fermi=None, *, pdos=False, structure=None, components=None):
+    if not pdos and (structure or components):
+        raise ValueError("--structure 和 --components 需同时指定 --pdos")
     path = Path(source)
     if path.is_dir():
         path = path / ("vasprun.xml" if (path/"vasprun.xml").is_file() else "DOSCAR")
     with path.open("rb") as f:
         xml = f.read(512).lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<")
-    e, d, integrated, ef, title, method, eig = (_xml if xml else _car)(path)
+    e, d, integrated, ef, title, method, eig, projection = (_xml if xml else _car)(
+        path, pdos, structure, components)
     origin = "XML dos/efermi" if xml else "DOSCAR 第六行"
     if fermi is not None:
         ef, origin = fermi, "--fermi"
     if not np.isfinite(threshold) or threshold < 0 or (ef is not None and not np.isfinite(ef)):
         raise ValueError("阈值须非负，EF 与阈值须有限")
-    if len(e) < 2 or not np.isfinite(e).all() or not np.isfinite(d).all() or not (np.diff(e)>0).all():
-        raise ValueError("总 DOS 需要有限数值和至少两个严格递增的能量点")
+    if (len(e) < 2 or not np.isfinite(e).all() or not (np.diff(e)>0).all()
+            or (d is not None and not np.isfinite(d).all())):
+        raise ValueError("DOS 需要有限数值和至少两个严格递增的能量点")
     counts = None
     if integrated is not None and ef is not None and e[0] <= ef <= e[-1] and np.isfinite(integrated).all():
         counts = np.array([np.interp(ef, e, col) for col in integrated.T])
     edges, rule = _edges(e, d, ef, eig, threshold)
     title = re.sub(r"\s+TDOS(?: and PDOS)?$", "", title, flags=re.I)
-    return Dos(e, d, counts, ef, f"{path.name} ({origin})", title, method, edges, rule)
+    return Dos(e, d, counts, ef, f"{path.name} ({origin})", title, method, edges, rule, *projection)

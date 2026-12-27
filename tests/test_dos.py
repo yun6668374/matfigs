@@ -17,6 +17,94 @@ class DosTests(unittest.TestCase):
         self.file.write_text("1 1 0 0\nvolume\ntime\nCAR\nSi\n4 -1 4 1D0 1\n"
                              "-1 1 0\n0 2 1\n2 3 4\n4 0 6\n")
 
+    def test_site_order(self):
+        for labels in ("Cl Na Cl", "Na Cl Na", "C C C"):
+            atoms = "".join(f"<rc><c>{s}</c></rc>" for s in labels.split())
+            ions = "".join(
+                f'<set comment="ion {i}"><set comment="spin 1">'
+                f'<r>{i} -1 2</r><r>3 1 {i}</r></set></set>' for i in (3, 1, 2))
+            xml = (f'<modeling><atominfo><array name="atoms"><field>element</field>'
+                   f'<set>{atoms}</set></array></atominfo><calculation><dos>'
+                   '<total><array><set><r>-1 20 0</r><r>1 30 4</r></set></array></total>'
+                   '<partial><array><field>p</field><field>energy</field><field>s</field>'
+                   f'<set>{ions}</set></array></partial></dos></calculation></modeling>')
+            self.file.write_text(xml)
+            d = read_dos(self.file, pdos=True)
+            self.assertEqual(list(d.projected), list(dict.fromkeys(labels.split())))
+            self.assertEqual(d.projected[labels.split()[0]].ravel().tolist(),
+                             [12, 15] if labels.startswith("C ") else [8, 10])
+            self.assertIsNone(d.fermi)
+            for bad in (xml.replace("ion 3", "ion 2"), xml.replace("3 -1", "3 -2"),
+                        xml.replace("ion 1", "ion 4"), xml.replace("3 -1", "nan -1")):
+                self.file.write_text(bad)
+                with self.assertRaises(ValueError):
+                    read_dos(self.file, pdos=True)
+                self.assertIsNone(read_dos(self.file).projected)
+
+    def test_partial_only(self):
+        prefix = ('<modeling><atominfo><array name="atomtypes"><field>atomspertype</field>'
+                  '<field>element</field><set><rc><c>1</c><c>Si</c></rc></set></array></atominfo>')
+        for spins in [(2, 1), (4, 1, 3, 2)]:
+            parts = "".join(f'<set comment="spin {i}"><r>0 {i} 9</r><r>2 {i} 9</r></set>'
+                            for i in spins)
+            step = ('<calculation><dos><i name="efermi">1</i><partial><array>'
+                    '<field>energy</field><field>s</field><field>tot</field>'
+                    f'<set><set>{parts}</set></set></array></partial></dos></calculation>')
+            self.file.write_text(prefix+step+"</modeling>")
+            d = read_dos(self.file, pdos=True)
+            self.assertEqual(d.projected["Si"][0].tolist(), [1, 2] if len(spins) == 2 else [1])
+            self.assertIsNone(d.density)
+            self.assertIsNone(d.gap)
+            self.assertEqual(d.zero, 1)
+            self.assertEqual(len(figure(d, True, False).axes[0].collections), 0)
+            self.file.write_text(prefix+step+"<calculation><dos/></calculation></modeling>")
+            with self.assertRaisesRegex(ValueError, "partial"):
+                read_dos(self.file, pdos=True)
+
+    def test_car_components(self):
+        pos = self.root / "POSCAR"
+        pos.write_text("test\n1\na\nb\nc\nNa Cl Na\n1 1 1\n")
+        head = "3 3 1 0\na\nb\nc\nsalt\n1 -1 2 0 1\n"
+        def sample(values, dual=False):
+            total = "50 60 0 0" if dual else "50 0"
+            rows = "-1 {}\n1 {}\n"
+            self.file.write_text(head + rows.format(total, total)
+                                 + ("1 -1 2 0 1\n" + rows.format(values, values))*3)
+
+        sample("1 10 2 20 3 30", True)
+        d = read_dos(self.root, pdos=True)
+        self.assertEqual(d.projected["Na"][0].tolist(), [12, 120])
+        self.assertEqual(d.projected["Cl"][0].tolist(), [6, 60])
+        for paper in (False, True):
+            ax = figure(d, paper, False).axes[0]
+            self.assertEqual([line.get_ydata()[0] for line in ax.lines
+                              if line.get_color() == ("#7833AB" if paper else "#7570B3")], [12, -120])
+            self.assertEqual(len(ax.collections), 2 if paper else 4)
+        self.assertEqual(d.density[0].tolist(), [50, 60])
+        sample("1 -5 4 2 2 9 8 7 3 8 -9 6")
+        d = read_dos(self.file, pdos=True)
+        self.assertEqual(d.projected["Na"].tolist(), [[12], [12]])
+        sample("1 2 3 4 " * 4)
+        with self.assertRaisesRegex(ValueError, "components"):
+            read_dos(self.file, pdos=True)
+        for mode, result in [(1, 40), (4, 4)]:
+            d = read_dos(self.file, pdos=True, components=mode)
+            self.assertEqual(d.projected["Cl"][0, 0], result)
+        pos.write_text("test\n1\na\nb\nc\nNa Cl\n1 1\n")
+        with self.assertRaisesRegex(ValueError, "原子"):
+            read_dos(self.file, pdos=True)
+
+    def test_many_elements(self):
+        labels = "H He Li Be B C N O F Ne Na Mg"
+        (self.root / "POSCAR").write_text("X\n1\na\nb\nc\n"+labels+"\n"+"1 "*12)
+        block = "2 0 3 1 1\n0 1 0\n1 1 0\n2 1 0\n"
+        self.file.write_text("12 12 1 0\na\nb\nc\nX\n"+block*13)
+        d = read_dos(self.root, pdos=True)
+        for style in ("ppt", "paper"):
+            render_dos(d, self.root / (style+".png"), style)
+            fig = figure(d, style == "paper", False)
+            self.assertEqual([t.get_text() for t in fig.legends[0].texts][-12:], labels.split())
+
     def test_metal(self):
         d = read_dos(self.root)
         self.assertIsNone(d.gap)

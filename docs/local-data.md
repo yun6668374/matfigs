@@ -17,6 +17,10 @@
 
 从 v0.5.0 起，dos 命令直接读取含总态密度的 vasprun.xml 或 DOSCAR。目录中两者都存在时优先 XML，也可明确指定文件。只需同次计算的能量和总态密度，无需投影或独立能带计算。费米能级来源、占据判据和网格估算限制见 [README](../README.md)。
 
+## 元素分波态密度
+
+使用 dos --pdos 时，优先提供带 atominfo 和 dos/partial 的 vasprun.xml。也可指定有逐原子投影块的 DOSCAR，并保留同次计算的 POSCAR 或 CONTCAR，确保元素顺序与各组原子数一致。可用 --structure 指定结构路径。总 DOS 无法反推元素分波。
+
 ## 其他计算的目录示例
 
 |目录示例|建议保留的输入|

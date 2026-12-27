@@ -1,2 +1,2 @@
-"""Headless VASP band and total DOS plots."""
-__version__ = "0.5.0"
+"""Headless VASP band and DOS plots."""
+__version__ = "0.6.0"

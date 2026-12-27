@@ -1,4 +1,4 @@
-"""Single-style total DOS plots."""
+"""Single-style total and element DOS plots."""
 from pathlib import Path
 import sys
 
@@ -14,7 +14,8 @@ def _limits(data, window):
     x = data.energy - data.zero
     if window is None:
         lo, hi = max(x[0], -10), min(x[-1], max(8, (data.gap or 0)+3))
-        if not data.reference or lo >= hi or not data.density[(x >= lo) & (x <= hi)].any():
+        signals = data.projected.values() if data.projected else [data.density]
+        if not data.reference or lo >= hi or not any(v[(x >= lo) & (x <= hi)].any() for v in signals):
             lo, hi = x[0], x[-1]
     else:
         lo, hi = window
@@ -31,7 +32,10 @@ def _notes(fig, ax, d, cn, lo, hi):
     title = d.title if cn or d.title.isascii() else ""
     if len(title) > 28:
         title = title[:27] + "…"
-    fig.text(.5, .971, title + (" 总态密度" if cn else " Total DOS"), size=16,
+    kind = " 总态密度" if cn else " Total DOS"
+    if d.projected:
+        kind = " 元素分波态密度" if cn else " Element PDOS"
+    fig.text(.5, .971, title + kind, size=16,
              va="center", ha="center", parse_math=False)
     sub = " · ".join(filter(None, [d.method, f"NEDOS = {len(d.energy)}"]))
     if len(sub) > 77:
@@ -62,17 +66,38 @@ def _notes(fig, ax, d, cn, lo, hi):
                 ax.text(d.gap/2, .5, text, transform=ax.get_xaxis_transform(), rotation=90,
                         ha="center", va="center", color="#8A6D00", size=10)
     second = []
-    if d.density.shape[1] == 2:
+    if d.projected:
+        counts = "、" if cn else ", "
+        counts = counts.join(f"{el} × {d.sites.count(el)}" for el in d.projected)
+        if len(counts) > 45:
+            counts = f"{len(d.sites)} " + ("个位点" if cn else "sites")
+        second.append(("各元素全部位点与轨道的投影和" if cn else "Sum over sites and orbitals")
+                      + f" ({counts})")
+    if d.channels == 2:
         second.append("自旋向上取正，向下取负" if cn else "Up (+), down (−)")
-    if d.counts is not None:
+    if d.counts is not None and not d.projected:
         parts = " + ".join(f"{v:.6g}" for v in d.counts)
         if len(d.counts) > 1:
             parts += f" = {sum(d.counts):.6g}"
         second.append(("费米处积分 " if cn else "Integrated at EF  ") + parts + " e")
-    if d.edges and lo <= 0 and d.gap <= hi:
+    if not d.projected and d.edges and lo <= 0 and d.gap <= hi:
         second.append("黄色区域为带隙" if cn else "Yellow indicates gap")
     for y, line in zip((.067, .029), (first, "    ·    ".join(second))):
         fig.text(.5, y, line, ha="center", va="center", color="#595959", size=9)
+
+
+def _elements(ax, x, curves, paper, cn):
+    palette = (["#7833AB", "#1956C5", "#53A839", "#D52636"] if paper else
+               ["#7570B3", "#D95F02", "#1B9E77", "#E7298A"])
+    for i, (el, values) in enumerate(curves.items()):
+        color = palette[i] if i < 4 else mpl.colormaps["tab20"]((i-4) % 20)
+        suffix = "（全部轨道）" if cn else " (all orbitals)"
+        label = el if paper or len(curves) > 6 else el + suffix
+        for j, col in enumerate(values.T):
+            if not paper:
+                ax.fill_between(x, col, color=color, alpha=.25)
+            ax.plot(x, col, color=color, lw=.75 if paper else 1.2,
+                    ls=("-", "--", ":", "-.")[(i//24) % 4], label=label if not j else None)
 
 
 def figure(data, paper, cn, window=None):
@@ -80,9 +105,13 @@ def figure(data, paper, cn, window=None):
     fig = Figure(figsize=(85/25.4, 65/25.4) if paper else (2776/300, 1740/300))
     ax = fig.add_axes([.176, .19, .788, .765] if paper else [182/2776, 331/1740, 2563/2776, 1179/1740])
     ax.set_xlim(lo, hi)
-    dual = data.density.shape[1] == 2
+    dual = data.channels == 2
     visible = (x >= lo) & (x <= hi)
-    y = data.density * ([1, -1] if dual else [1])
+    signs = [1, -1] if dual else [1]
+    show_total = data.density is not None and (paper or not data.projected)
+    total = data.density * signs if show_total else None
+    curves = {el: v * signs for el, v in (data.projected or {}).items()}
+    y = np.column_stack(list(curves.values()) + ([total] if show_total else []))
     bounds = np.array([np.interp([lo, hi], x, col) for col in y.T])
     peak = max(abs(y[visible]).max(initial=0), abs(bounds).max()) or 1.
     bottom = -peak if dual else min(0., y[visible].min(initial=0), bounds.min())
@@ -100,15 +129,38 @@ def figure(data, paper, cn, window=None):
     labels = ("自旋向上 ↑", "自旋向下 ↓") if cn else ("Spin up", "Spin down")
     if not dual:
         labels = ("总态密度" if cn else "Total DOS",)
-    for i, col in enumerate(y.T):
+    for i, col in enumerate(total.T if show_total else ()):
         color = "#666666" if paper else ("#2166AC", "#B2182B")[i]
         ax.fill_between(x, col, color="#B0B0B0" if paper else color, alpha=.87 if paper else .22)
         if paper:
             ax.plot(x, col, color=color, lw=.65)
         else:
             ax.plot(x, col, color=color, lw=1.2, label=labels[i])
+    _elements(ax, x, curves, paper, cn)
     ax.axhline(0, color="#222222", lw=.6 if paper else .8)
-    if paper:
+    if curves:
+        handles = ax.get_legend_handles_labels()[0]
+        if show_total:
+            handles.insert(0, mpl.patches.Patch(color="#AAAAAA", label="Total"))
+        options = dict(handles=handles, frameon=not paper, framealpha=1, edgecolor="none",
+                       fontsize=7 if paper else 10, handlelength=1 if paper else 2,
+                       handletextpad=.5 if paper else .8, labelspacing=.25 if paper else .5)
+        right = visible & (x >= hi-.21*(hi-lo))
+        crowded = paper and (y[right].max(initial=0) > peak*(1-.14*len(handles))
+                             or (data.reference and hi-.21*(hi-lo) < 0 < hi))
+        if len(handles) > 6 or crowded:
+            cols = 4 if paper else 8
+            extra = .23*((len(handles)+cols-1)//cols)
+            h = fig.get_figheight()
+            fig.set_figheight(h+extra)
+            box = ax.get_position()
+            ax.set_position([box.x0, (box.y0*h+extra)/(h+extra), box.width, box.height*h/(h+extra)])
+            for note in fig.texts:
+                note.set_y((note.get_position()[1]*h+extra)/(h+extra))
+            fig.legend(loc="lower center", ncol=cols, columnspacing=.8, **options)
+        else:
+            ax.legend(loc="upper right" if paper else "best", **options)
+    elif paper:
         ax.legend(handles=[mpl.patches.Patch(color="#AAAAAA", label="Total DOS")],
                   frameon=False, fontsize=7.5, handlelength=1.2)
     else:
@@ -116,9 +168,10 @@ def figure(data, paper, cn, window=None):
     axis = dict(size=9 if paper else 13, weight="bold" if paper else "normal")
     ref = data.reference
     ax.set_xlabel((r"$E-E_{\mathrm{" + ref + "}}$" if ref else "$E$") + " (eV)", **axis)
-    ax.set_ylabel(("态密度" if cn else "DOS") + " (states/eV)", **axis)
+    ylabel = ("分波态密度" if cn else "PDOS") if not show_total else ("态密度" if cn else "DOS")
+    ax.set_ylabel(ylabel + " (states/eV)", **axis)
     ax.xaxis.set_major_locator(MaxNLocator(6 if paper else 10, steps=[1, 2, 5, 10]))
-    ax.yaxis.set_major_locator(MaxNLocator(6, steps=[1, 2, 5, 10]))
+    ax.yaxis.set_major_locator(MaxNLocator(7 if curves else 6, steps=[1, 2, 5, 10]))
     for axis_obj in (ax.xaxis, ax.yaxis):
         axis_obj.set_minor_locator(AutoMinorLocator(2))
     ax.tick_params(which="both", direction="in", top=True, right=True, labelsize=7.5 if paper else 11)

@@ -1,5 +1,19 @@
 # matfigs
 
+## 元素分波态密度
+
+~~~sh
+python matfigs.py dos ./dos --pdos --style ppt -o elements.png
+python matfigs.py dos ./dos/vasprun.xml --pdos --style paper -o elements.pdf
+python matfigs.py dos ./dos/DOSCAR --pdos --structure ./dos/POSCAR -o elements-car.png
+~~~
+
+按首次出现的元素顺序，将同元素所有位点的可用投影轨道相加，单位为每计算胞 states/eV。终端列出从 1 开始的位点编号。PPT 只画元素曲线，paper 的灰色 Total 来自独立的总 DOS。投影和可能与总量不同，不做缩放补齐。积分电子数只取总量积分列。单通道不镜像，双通道仅显示时对向下自旋取反，非共线四分量只取电荷。
+
+- XML 使用最后含 DOS 的计算步、atominfo 和 partial 的字段及位点编号。若只有投影，省略灰色总量、积分及依赖总量网格的带边估计。缺少投影时，可直接指定另一份含投影的输出。
+- DOSCAR 使用同目录 POSCAR，缺文件时用 CONTCAR，也可显式指定带元素名的结构。程序核对原子数、投影块头与能量网格，无法仅凭 DOSCAR 判断同原子数的结构是否错序。请核实来自同次计算。常见 s/p/d/f 分组与磁量子数分列均可求和。单通道总量对应的每行若有 16 个投影值，请根据计算指定 --components 1（16 轨道）或 --components 4（4 轨道各含电荷与三分量磁化），也可直接用 XML。
+- 风格、能量窗口、阈值、EF 和零点与总态密度共用。目录优先 XML，遇到缺项不会自动拼接另一份输出。
+
 ## 总态密度
 
 ```sh
@@ -13,7 +27,7 @@ python matfigs.py dos ./dos/DOSCAR --window -6 6 -o grid.png
 - 费米能级 EF 取 XML 最后含 DOS 的计算步的 dos/efermi 或 DOSCAR 第六行。可用同一能标的 `--fermi`（eV）覆盖。缺 EF 时显示原始能量，省略费米线与带边。
 - 优先取该 XML 步的 eigenvalues，占据数在满占据或零的 0.0001 以内，且最高满态与最低空态之间有包含 EF 的正隙时，以前者为 VBM 零点。部分占据或无法确认正隙时以 EF 为零。此差值只代表所采样的 k 点。
 - 没有可用本征值时，按每点各通道绝对 DOS 最大值判断。EF 处线性插值不超过 `--threshold`（默认 0 states/eV）时，取左右最近超过阈值的网格点估计带边。两侧不全或 EF 有态则不标隙。粗网格、展宽尾部和阈值会影响结果，低 DOS 也可能被误判为隙。未标隙不能单独证明金属性。
-- 默认聚焦零点附近 −10 至 8 eV，宽隙自动扩展，按数据范围裁剪。可用 `--window 下限 上限` 指定相对横轴范围。终端报告来源、判据和积分。投影、自旋磁化矢量和按体积归一化不在此命令范围内。
+- 默认聚焦零点附近 −10 至 8 eV，宽隙自动扩展，按数据范围裁剪。可用 `--window 下限 上限` 指定相对横轴范围。终端报告来源、判据和积分。暂不绘制磁化矢量或按体积归一化。
 
 ## 环境要求与自检
 
@@ -29,12 +43,12 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 
 ## 离线运行
 
-从 [v0.5.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.5.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
+从 [v0.6.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.6.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
 
 ```sh
-sha256sum -c matfigs-v0.5.0-portable.zip.sha256
-unzip matfigs-v0.5.0-portable.zip
-cd matfigs-v0.5.0-portable
+sha256sum -c matfigs-v0.6.0-portable.zip.sha256
+unzip matfigs-v0.6.0-portable.zip
+cd matfigs-v0.6.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

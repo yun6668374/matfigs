@@ -40,7 +40,7 @@ def doctor():
 
 
 def main():
-    parser = Parser(prog="matfigs.py", description="离线绘制 VASP 能带和总态密度", allow_abbrev=False)
+    parser = Parser(prog="matfigs.py", description="离线绘制 VASP 能带、总态密度和元素投影", allow_abbrev=False)
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(required=True, dest="command")
     commands.add_parser("doctor", help="检查 Python、绘图依赖和字体")
@@ -52,7 +52,10 @@ def main():
     band.add_argument("--fermi", type=float, help="金属的费米能级，使用 EIGENVAL 原始能量标尺（eV）")
     band.add_argument("--style", action="append", choices=("ppt", "paper"), help="只选一次，默认 ppt")
     band.add_argument("-o", "--output", required=True, type=Path, help="新文件路径（PNG 或 PDF）")
-    dos = commands.add_parser("dos", help="总态密度（states/eV）", allow_abbrev=False)
+    dos = commands.add_parser("dos", help="总态密度或元素投影（states/eV）", allow_abbrev=False)
+    dos.add_argument("--pdos", action="store_true", help="按元素汇总位点和全部投影轨道")
+    dos.add_argument("--structure", type=Path, help="DOSCAR 的同次计算结构，默认 POSCAR 或 CONTCAR")
+    dos.add_argument("--components", type=int, choices=(1, 2, 4), help="DOSCAR 每轨道分量数，4 只取电荷")
     dos.add_argument("source", type=Path, help="DOSCAR、vasprun.xml 或目录（优先 XML）")
     dos.add_argument("--fermi", type=float, help="同次计算原始能量标尺的 EF (eV)")
     dos.add_argument("--threshold", type=float, default=0., help="无占据数据时的 DOS 阈值 (states/eV)")
@@ -77,8 +80,17 @@ def main():
         if args.command == "dos":
             from matfigs.dos import read_dos
             from matfigs.dos_plot import render_dos
-            data = read_dos(source, args.threshold, args.fermi)
-            print(data.source, len(data.energy), "点", data.density.shape[1], "通道", data.criterion)
+            data = read_dos(source, args.threshold, args.fermi, pdos=args.pdos,
+                            structure=args.structure, components=args.components)
+            if data.projected:
+                print("元素投影和不等同于总 DOS。", data.projection_info)
+                if data.density is None:
+                    print("未提供总 DOS，省略总量和积分。")
+                if data.projection_info.endswith("× 4 分量"):
+                    print("非共线投影仅使用电荷，排除三个磁化分量。")
+                for el in data.projected:
+                    print(el, "位点", ", ".join(str(i) for i, s in enumerate(data.sites, 1) if s == el))
+            print(data.source, len(data.energy), "点", data.channels, "通道", data.criterion)
             if data.fermi is not None:
                 print(f"EF {data.fermi:.8f} eV")
             if data.edges:

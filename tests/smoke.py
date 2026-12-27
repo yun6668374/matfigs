@@ -74,6 +74,12 @@ def check(root, launcher):
     assert (root / "dos.pdf").read_bytes().startswith(b"%PDF")
     run("dos", source, "--style", "ppt", "--style", "paper", "-o", "bad.png", ok=False)
     run("dos", source, "-o", "dos.png", ok=False)
+    run("dos", source, "--pdos", "-o", "bad.png", ok=False)
+    (source / "POSCAR").write_text("C\n1\n1 0 0\n0 1 0\n0 0 1\nC\n1\nDirect\n0 0 0\n")
+    with (source / "DOSCAR").open("a") as stream:
+        stream.write("3 -1 3 0 1\n-1 1 0 0\n0 0 0 0\n3 0 0 1\n")
+    assert "C 位点 1" in run("dos", source, "--pdos", "-o", "pdos.png")
+    run("dos", source, "--pdos", "--style", "paper", "-o", "pdos.pdf")
     print("Smoke tests passed")
 
 
