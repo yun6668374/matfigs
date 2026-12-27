@@ -230,6 +230,28 @@ class DosTests(unittest.TestCase):
         self.assertRaises(ValueError, read_dos, self.root)
         self.assertEqual(read_dos(self.file).zero, 1)
 
+    def test_format_by_content(self):
+        path = self.root / "谱 data"
+        path.write_text("\ufeff" + " " * 5000 + "<modeling><calculation><dos><total><array>"
+                        "<field>energy</field><field>total</field><set><set comment='spin 1'>"
+                        "<r>-1 2</r><r>3 4</r></set></set></array></total></dos>"
+                        "</calculation></modeling>", encoding="utf8")
+        d = read_dos(path)
+        self.assertEqual(d.energy.tolist(), [-1, 3])
+        self.assertEqual(d.density[:, 0].tolist(), [2, 4])
+        self.file.write_text("1\na\nb\nc\nX\n3 -1 2 0 1\n-1 2 0\n3 4 12\n")
+        car = read_dos(self.file)
+        self.assertEqual(car.energy.tolist(), d.energy.tolist())
+        self.assertEqual(car.density.tolist(), d.density.tolist())
+        self.assertIsNone(d.fermi)
+        self.assertEqual(car.fermi, 0)
+        path.write_text("1\na\nb\nc\nX\n1 0 1 0 1\n0 2 0\n")
+        with self.assertRaisesRegex(ValueError, "NEDOS.*1"):
+            read_dos(path)
+        path.write_text("")
+        with self.assertRaisesRegex(ValueError, "空文件"):
+            read_dos(path)
+
     def test_flat_dense(self):
         self.file.write_text("2\na\nb\nc\n" + "Long"*60 + "\n5000 -5000 10001 0 1\n"
                              + "".join(f"{i} 0 0\n" for i in range(-5000, 5001)))

@@ -28,7 +28,12 @@ def check(root, launcher):
 
     run("--help")
     assert "matplotlib" in run("doctor")
-    run("band", "--help")
+    for cmd in ("band", "dos", "combo", "conv"):
+        help_text = run(cmd, "--help")
+        assert "示例" in help_text and "--style" in help_text
+        assert "PNG" in help_text and "PDF" in help_text
+    assert "bad.svg" in run("dos", source, "-o", "bad.svg", ok=False)
+    assert "不存在" in run("band", "不存在", "-o", "bad.png", ok=False)
     assert "间接带隙 3.000000" in run("band", source.name, "-o", "default.png")
     assert {p.name for p in root.iterdir()} == {source.name, "default.png"}
     run("band", eig, "--style", "ppt", "-o", "ppt.png")
@@ -47,7 +52,7 @@ def check(root, launcher):
     assert (root / "all-paper.pdf").read_bytes().startswith(b"%PDF")
     assert len(list(root.iterdir())) == 7
     eig.write_text(raw, encoding="utf8")
-    run("band", source, "-o", "ppt.png", ok=False)
+    assert "ppt.png" in run("band", source, "-o", "ppt.png", ok=False)
     for styles in [("both",), ("ppt", "--style", "paper"), ("ppt", "--style", "ppt")]:
         run("band", source, "--style", *styles, "-o", "bad.png", ok=False)
     if os.name == "posix" and os.getuid() != 0:
@@ -79,8 +84,12 @@ def check(root, launcher):
     with (source / "DOSCAR").open("a") as stream:
         stream.write("3 -1 3 0 1\n-1 1 0 0\n0 0 0 0\n3 0 0 1\n")
     assert "C 位点 1" in run("dos", source, "--pdos", "-o", "pdos.png")
+    run("dos", source, "--pdos", "--style", "ppt", "-o", "pdos-ppt.png")
+    assert (root / "pdos.png").read_bytes() == (root / "pdos-ppt.png").read_bytes()
     run("dos", source, "--pdos", "--style", "paper", "-o", "pdos.pdf")
     assert "C 位点 1" in run("dos", source, "--orbitals", "-o", "orb.png")
+    run("dos", source, "--orbitals", "--style", "ppt", "-o", "orb-ppt.png")
+    assert (root / "orb.png").read_bytes() == (root / "orb-ppt.png").read_bytes()
     run("dos", source, "--orbitals", "--style", "paper", "-o", "orb.pdf")
     run("dos", source, "--orbitals", "--pdos", "-o", "bad.png", ok=False)
     assert "C 位点 1" in run("dos", source, "--combined", "-o", "combined.png")
@@ -104,7 +113,8 @@ def check(root, launcher):
     run("conv", source, "-o", "conv.png")
     run("conv", source, "--style", "ppt", "-o", "conv-ppt.png")
     assert (root / "conv.png").read_bytes() == (root / "conv-ppt.png").read_bytes()
-    run("conv", source, "--steps", "ionic", "--style", "paper", "-o", "conv.pdf")
+    run("conv", source, "--style", "paper", "-o", "conv.pdf")
+    run("conv", source, "--steps", "ionic", "--style", "paper", "-o", "ionic.pdf")
     run("conv", source, "--style", "paper", "--style", "ppt", "-o", "bad.png", ok=False)
     run("conv", source, "-o", "conv.png", ok=False)
     print("Smoke tests passed")

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "matfigs"
+dynamic = ["version", "dependencies"]
+description = "Headless VASP band, density of states and convergence plots"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.scripts]
+matfigs = "matfigs.cli:main"
+
+[tool.setuptools]
+packages = ["matfigs"]
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = {attr = "matfigs.__init__.__version__"}
+dependencies = {file = ["requirements.txt"]}

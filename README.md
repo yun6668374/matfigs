@@ -1,5 +1,30 @@
 # matfigs
 
+在无显示环境中读取 VASP 输出，生成 PNG 或 PDF。一次只写一个新文件，默认中文 PPT，`--style paper` 选英文论文风。相对路径以调用目录为准，含空格的路径请加引号。
+
+## 从源码安装
+
+在含 pyproject.toml 的源码根目录中，使用 Python 3.12 或更高版本，建议先激活独立虚拟环境。
+
+```sh
+python -m pip install .
+matfigs --version
+matfigs doctor
+python -m matfigs --help
+```
+
+pip 需要能取得构建依赖 setuptools 和运行依赖 NumPy、Matplotlib。安装后可在任意目录把下文的 `python matfigs.py` 或 `python3 matfigs.py` 换成 `matfigs` 或 `python -m matfigs`。离线 ZIP 使用随附脚本，直接跳到[离线运行](#离线运行)。软件采用 [MIT 许可](LICENSE)，不附带字体或第三方库。
+
+|命令|可绘内容|输入与边界|
+|---|---|---|
+|`band`、`band --full`|普通、全部能带|EIGENVAL、路径 KPOINTS 和 POSCAR。支持单通道和共线双通道|
+|`dos`|总 DOS|vasprun.xml 或 DOSCAR。缺可靠带边时省略带隙|
+|`dos --pdos`、`--orbitals`、`--combined`|元素、轨道、总态与分波组合|投影需位点映射和相应分量。四分量投影仅取电荷|
+|`combo`|普通能带与总 DOS|核对结构与通道，还需可比的能量参考|
+|`conv`|电子或离子能量变化|OSZICAR，不能据此判定力收敛|
+
+用 `matfigs dos --help` 等查看选项。示例中的目录和文件名请换为自己的输入。未指定输入文件时，各命令按下文约定在目录中查找。读取失败时检查文件是否完整，输出重名时换一个文件名。
+
 ## 单次计算的能量变化
 
 ~~~sh
@@ -100,18 +125,18 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 
 ## 离线运行
 
-从 [v0.10.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.10.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
+从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.10.0-portable.zip.sha256
-unzip matfigs-v0.10.0-portable.zip
-cd matfigs-v0.10.0-portable
+sha256sum -c matfigs-v0.11.0-portable.zip.sha256
+unzip matfigs-v0.11.0-portable.zip
+cd matfigs-v0.11.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help
 ```
 
-云端 Linux 测试不代表特定超算已实测。
+本地回归环境为 Windows 11、Python 3.14.8、NumPy 2.5.5、Matplotlib 3.11.2。云端 Linux 测试不代表特定超算已实测。
 
 ## 普通能带
 
@@ -176,7 +201,7 @@ Reciprocal
 
 ## 超算部署实录（无管理员权限）
 
-在超算登录节点部署时常见四个问题：系统 Python 没有 NumPy/Matplotlib、conda 是空壳、GitHub 连不上、系统没有中文字体。下面是实测走通的一条路，全部操作在自己目录内，不需要管理员权限，不影响集群正常使用。绘图在登录节点运行即可，不要提交到计算节点。
+以下保留已有的集群部署经验，具体节点、网络、字体包和路径依站点而异。请按集群规定选择运行节点。本节使用离线 ZIP，已安装 pip 版时无需设置同名别名。
 
 ### 1. 下载
 

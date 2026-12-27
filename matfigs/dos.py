@@ -140,9 +140,11 @@ def _car_projection(f, sites, grid, spins, header, mode):
 
 
 def _car(path, pdos, structure, mode, combined, meta):
-    with path.open(encoding="utf8", errors="replace") as f:
+    with path.open(encoding="utf-8-sig", errors="replace") as f:
         first = f.readline().split()
         if meta is not None:
+            if not first:
+                raise ValueError(f"{path} 首行缺少 DOSCAR 原子数，请核对文件")
             meta["ions"] = int(first[1] if len(first) > 1 else first[0])
         for _ in range(3):
             f.readline()
@@ -150,7 +152,12 @@ def _car(path, pdos, structure, mode, combined, meta):
         header = f.readline().split()
         if len(header) < 3:
             raise ValueError("DOSCAR 第六行缺少 NEDOS，请核对文件或指定 vasprun.xml")
-        n = int(header[2])
+        try:
+            n = int(header[2])
+        except ValueError:
+            raise ValueError(f"DOSCAR 第六行 NEDOS 应为整数，收到 {header[2]}") from None
+        if n < 2:
+            raise ValueError(f"DOSCAR 需要至少两个递增能量点，收到 NEDOS={n}")
         ef = numbers(header[3])[0] if len(header) >= 4 else None
         rows = []
         for i in range(n):
@@ -163,7 +170,7 @@ def _car(path, pdos, structure, mode, combined, meta):
             start = f.tell()
             pdos = any(line.strip() for line in f)
             f.seek(start)
-        if pdos and n >= 2:
+        if pdos:
             pos = Path(structure) if structure else path.with_name("POSCAR")
             if not structure and not pos.exists() and path.with_name("CONTCAR").exists():
                 pos = path.with_name("CONTCAR")
@@ -470,7 +477,13 @@ def read_dos(source, threshold=0., fermi=None, *, pdos=False, orbitals=False, st
     if path.is_dir():
         path = path / ("vasprun.xml" if (path/"vasprun.xml").is_file() else "DOSCAR")
     with path.open("rb") as f:
-        xml = f.read(512).lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<")
+        first = f.read(4096).removeprefix(b"\xef\xbb\xbf").lstrip()
+        while not first:
+            block = f.read(4096)
+            if not block:
+                raise ValueError(f"{path} 为空文件，请指定含 DOS 的 XML 或 DOSCAR")
+            first = block.lstrip()
+        xml = first.startswith(b"<")
     e, d, integrated, ef, title, method, eig, projection = (_xml if xml else _car)(
         path, pdos, structure, components, combined, _meta)
     origin = "XML dos/efermi" if xml else "DOSCAR 第六行"

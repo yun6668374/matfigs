@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import math
 import re
+import sys
 
 import matplotlib as mpl
 from matplotlib.figure import Figure
@@ -220,7 +221,7 @@ def render_conv(data, output, style):
     cjk, serif = available_fonts()
     paper = style == "paper"
     if not paper and not cjk:
-        print("缺中文字体，PPT 使用英文")
+        print("警告：缺少中文字体，PPT 自动使用英文标注。", file=sys.stderr)
     with mpl.rc_context({"font.family": (serif or "DejaVu Serif") if paper else (cjk or "DejaVu Sans"),
                          "pdf.fonttype": 42, "mathtext.fontset": "stix" if paper else "dejavusans"}):
         fig = figure(data, paper, not paper and bool(cjk))

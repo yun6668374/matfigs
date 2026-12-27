@@ -1,10 +1,14 @@
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from matfigs.combo import read_combo, figure
+from matfigs.combo import read_combo, figure, render_combo
+from matfigs.conv import read_conv, render_conv
 
 
 class ComboTest(unittest.TestCase):
@@ -34,6 +38,18 @@ class ComboTest(unittest.TestCase):
             self.assertTrue(a.get_shared_y_axes().joined(a, d))
             np.testing.assert_allclose(d.lines[0].get_ydata(), [-3, 0, 1, 2, 6])
             np.testing.assert_allclose(c.band.relative[0], [[0, 4], [-1, 3]])
+
+    def test_font_warnings(self):
+        path = self.b / "OSZICAR"
+        path.write_text("DAV: 1 4\nDAV: 2 -1\n")
+        for module, render, data in (
+            ("conv", render_conv, read_conv(path)),
+            ("combo", render_combo, read_combo(self.b, self.d, dos_vbm=-5)),
+        ):
+            with patch(f"matfigs.{module}.available_fonts", return_value=(None, None)), \
+                    redirect_stderr(StringIO()) as err:
+                render(data, self.b / (module + ".png"), "ppt")
+            self.assertIn("英文标注", err.getvalue())
 
     def test_reference(self):
         with self.assertRaisesRegex(ValueError, "fermi"):
