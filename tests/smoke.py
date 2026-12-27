@@ -126,6 +126,12 @@ def check(root, launcher):
     run("optics", optic, "--style", "paper", "-o", "alpha.pdf")
     run("optics", optic, "--style", "paper", "--style", "ppt", "-o", "bad.png", ok=False)
     run("optics", optic, "-o", "alpha.png", ok=False)
+    reflection = ("optics", optic, "--reflectance", "--normal", "z", "--n0", "1", "--angle", "0")
+    assert "0 至 0.2" in run(*reflection, "-o", "R.png")
+    run(*reflection, "--style", "ppt", "-o", "R-ppt.png")
+    assert (root / "R.png").read_bytes() == (root / "R-ppt.png").read_bytes()
+    run(*reflection, "--style", "paper", "-o", "R.pdf")
+    run("optics", optic, "--reflectance", "-o", "bad.png", ok=False)
     print("Smoke tests passed")
 
 

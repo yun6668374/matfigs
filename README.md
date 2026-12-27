@@ -22,7 +22,7 @@ pip 需要能取得构建依赖 setuptools 和运行依赖 NumPy、Matplotlib。
 |`dos --pdos`、`--orbitals`、`--combined`|元素、轨道、总态与分波组合|投影需位点映射和相应分量。四分量投影仅取电荷|
 |`combo`|普通能带与总 DOS|核对结构与通道，还需可比的能量参考|
 |`conv`|电子或离子能量变化|OSZICAR，不能据此判定力收敛|
-|`optics`|光吸收谱|含动态介电函数的 vasprun.xml 或 OUTCAR|
+|`optics`|光吸收谱、反射谱|含动态介电函数的 vasprun.xml 或 OUTCAR|
 
 用 `matfigs dos --help` 等查看选项。示例中的目录和文件名请换为自己的输入。未指定输入文件时，各命令按下文约定在目录中查找。读取失败时检查文件是否完整，输出重名时换一个文件名。
 
@@ -38,6 +38,23 @@ python matfigs.py optics ./optical/vasprun.xml.gz --block 1 --components xx zz -
 实部和虚部须有同一组非负、严格递增的光子能量（eV，至少两点，允许不等距），并有 energy 与张量列名。按列名配对，不插值、不平移零点。默认画齐全的 xx、yy、zz，也可按指定顺序选择。图中纵轴的 10 次幂是显示倍率。命令行报告原始 cm⁻¹ 最大采样值及对应能量和介电值。
 
 假设相对磁导率为 1，对各笛卡尔对角分量按标量近似计算 αᵢ = 2E Im√εᵢᵢ / (ℏc)，ε 为无量纲复相对介电函数，ℏc 约为 1.97327 × 10⁻⁵ eV·cm。虚部为负时保留符号并告警。方向表示电场分量。存在非对角耦合时，这一结果不能直接解释为指定入射方向的传播本征模。无方向平均、拟合或带隙外推。
+
+## 反射谱
+
+沿用上节的动态介电函数、文件选择和能量网格。以下入射条件仅作示例，请按实际界面设置。多组响应时另加 `--block`。
+
+```sh
+python matfigs.py optics ./optical --reflectance --normal z --n0 1 --angle 0 --components xx yy --style ppt -o R.png
+python matfigs.py optics ./optical --reflectance --normal y --n0 1.5 --angle 45 --plane-axis x --components xx zz --style paper -o R.pdf
+```
+
+`--reflectance` 选择单界面介电张量对角近似。须给出笛卡尔表面法向 N（`--normal`）、透明均匀入射介质的正实常数折射率 n₀（`--n0`）和相对法线的入射角 θ（`--angle`，0 至小于 90 度）。假设两侧相对磁导率为 1，样品为均匀被动半无限体。纵轴为反射功率与入射功率之比 R，无量纲，0 到 1，乘 100 才是百分数。报告原网格上的最小值、最大值及峰位。
+
+- 正入射按横向电场分量分别计算 R = |(n₀ − √εᵢᵢ)/(n₀ + √εᵢᵢ)|²。默认选全部可用横向分量，不取平均。
+- 斜入射须用 `--plane-axis` 指定入射面内切向轴 t。选 tt 表示 p 偏振，同时需要法向 εNN。另一横轴 s 对应 s 偏振，只需 εss。第二例的入射面为 xy，xx 选 p，zz 选 s。可用 `--components zz` 单画 s。
+- 令 u = n₀ sin θ，c = cos θ。s 偏振取 a = n₀c，b = √(εss − u²)。p 偏振取 a = n₀√[(1 − u²/εNN)/εtt]，b = c。取实部非负的平方根，R = |(a − b)/(a + b)|²。仅将不超过 10⁻¹² 的浮点上溢舍回 1。
+
+模型忽略非对角耦合，发现非零项会告警。未提供的耦合无法核实。显著耦合时不能当作全张量结果。所需虚部为负、公式奇异或数值越界时停止。暂不处理任意晶面旋转、偏振转换、薄膜干涉或有损入射介质。
 
 ## 单次计算的能量变化
 
@@ -142,9 +159,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.12.0-portable.zip.sha256
-unzip matfigs-v0.12.0-portable.zip
-cd matfigs-v0.12.0-portable
+sha256sum -c matfigs-v0.13.0-portable.zip.sha256
+unzip matfigs-v0.13.0-portable.zip
+cd matfigs-v0.13.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

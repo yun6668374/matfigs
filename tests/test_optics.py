@@ -88,3 +88,39 @@ class OpticsTest(unittest.TestCase):
             with patch("matfigs.optics.sys.stderr") as log:
                 render_optics(d, self.path.with_suffix(".pdf"), "ppt")
                 self.assertIn("英文", str(log.write.call_args_list))
+
+    def test_reflectance(self):
+        from matfigs.optics import read_reflectance
+        self.path.write_text("REAL DIELECTRIC FUNCTION\nenergy ZZ YY XX\n0 4 1 4\n.4 4 4 4\n2 4 -1 3\n\n"
+                             "IMAGINARY DIELECTRIC FUNCTION\nenergy XX ZZ YY\n0 0 0 0\n.4 0 0 0\n2 4 0 0\n")
+        def read(**kwargs):
+            return read_reflectance(self.path, normal="z", **kwargs)
+        d = read(n0=1, angle=0, components=["yy", "xx"])
+        np.testing.assert_allclose(d.values["xx"], [1/9, 1/9, .2])
+        np.testing.assert_allclose(d.values["yy"], [0, 1/9, 1])
+        for paper in (True, False):
+            ax = figure(d, paper, False).axes[0]
+            np.testing.assert_equal(ax.lines[0].get_ydata(), d.values["yy"])
+            self.assertIn("Reflectance", ax.get_ylabel())
+        b = read(n0=1, angle=np.degrees(np.arctan(2)), plane_axis="x")
+        self.assertAlmostEqual(b.values["xx"][1], 0)
+        self.assertAlmostEqual(b.values["yy"][1], .36)
+        tir = read(n0=3, angle=60, plane_axis="y")
+        for y in tir.values.values():
+            self.assertAlmostEqual(y[1], 1)
+        for n, a in [(0, 0), (np.nan, 0), (1, 90), (1, 30), (1, -1)]:
+            with self.assertRaises(ValueError):
+                read(n0=n, angle=a)
+        with self.assertRaises(ValueError):
+            read(n0=1, angle=0, components=["zz"])
+
+    def test_reflection_missing_normal_response(self):
+        from matfigs.optics import read_reflectance
+        self.path.write_text("<root>" + self.xml([0, 1]) + "</root>")
+        with self.assertRaisesRegex(ValueError, "zz"):
+            read_reflectance(self.path, normal="z", n0=1, angle=30, plane_axis="y")
+        d = read_reflectance(self.path, normal="z", n0=1, angle=30, plane_axis="x")
+        self.assertIn("yy", d.values)
+        self.path.write_text(self.xml([0, 1], -1))
+        with self.assertRaisesRegex(ValueError, "虚部为负"):
+            read_reflectance(self.path, normal="x", n0=1, angle=0)

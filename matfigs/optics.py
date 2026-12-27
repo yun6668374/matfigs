@@ -1,4 +1,4 @@
-"""VASP optical absorption from Cartesian dielectric components."""
+"""VASP absorption and reflectance from Cartesian dielectric components."""
 from dataclasses import dataclass
 import gzip
 from pathlib import Path
@@ -22,6 +22,20 @@ class Spectrum:
     energy: np.ndarray
     epsilon: dict
     alpha: dict
+
+    @property
+    def values(self):
+        return self.alpha
+
+
+@dataclass
+class Reflectance:
+    source: str
+    energy: np.ndarray
+    epsilon: dict
+    values: dict
+    conditions: str
+    labels: dict
 
 
 def _table(fields, rows):
@@ -105,7 +119,7 @@ def _outcar(stream):
         yield labels[0], parts
 
 
-def read_optics(source, block=None, components=None):
+def _dielectric(source, block):
     path = Path(source)
     if path.is_dir():
         files = [path / (name + ext) for name in ("vasprun.xml", "OUTCAR")
@@ -139,11 +153,21 @@ def read_optics(source, block=None, components=None):
         raise ValueError(f"实虚部能量网格不一致（{len(energy)} / {len(grid)} 点），请提供同一网格")
     epsilon = {k: real[k] + 1j*imag[k] for k in real if k in imag}
     available = [k for k in ("xx", "yy", "zz") if k in epsilon]
+    if real.keys() != imag.keys():
+        print("警告：省略实虚部不齐的分量", sorted(real.keys() ^ imag.keys()), file=sys.stderr)
+    return f"{path}  #{labels[(block or 1)-1]}", energy, epsilon, available
+
+
+def _select(components, available):
     keys = components or available
     if not keys or not set(keys) <= set(available) or len(set(keys)) != len(keys):
         raise ValueError(f"请选不重复且实虚部齐全的对角分量，可用 {available}")
-    if real.keys() != imag.keys():
-        print("警告：省略实虚部不齐的分量", sorted(real.keys() ^ imag.keys()), file=sys.stderr)
+    return keys
+
+
+def read_optics(source, block=None, components=None):
+    name, energy, epsilon, available = _dielectric(source, block)
+    keys = _select(components, available)
     alpha = {}
     for k in keys:
         alpha[k] = 2 * energy * np.sqrt(epsilon[k]).imag / HBAR_C
@@ -151,26 +175,83 @@ def read_optics(source, block=None, components=None):
             raise ValueError(f"{k} 吸收系数溢出，请检查单位")
         if np.any(alpha[k] < 0):
             print(f"警告：{k} 存在负吸收，请检查虚部符号、响应类型和数值误差", file=sys.stderr)
-    return Spectrum(f"{path}  #{labels[(block or 1)-1]}", energy, epsilon, alpha)
+    return Spectrum(name, energy, epsilon, alpha)
+
+
+def read_reflectance(source, block=None, components=None, *, normal, n0, angle, plane_axis=None):
+    """Single interface, diagonal dielectric model, passive half-space."""
+    if normal not in ("x", "y", "z") or n0 is None or not np.isfinite(n0) or n0 <= 0:
+        raise ValueError("反射谱需指定 --normal x/y/z 和入射介质有限正折射率 --n0")
+    if angle is None or not 0 <= angle < 90:
+        raise ValueError("请指定相对法线的 --angle（度），范围 [0, 90)")
+    if angle and plane_axis not in set("xyz") - {normal}:
+        raise ValueError("斜入射需用 --plane-axis 指定入射面内与法向垂直的切向轴")
+    if not angle and plane_axis is not None:
+        raise ValueError("正入射请省略 --plane-axis，直接选横向电场分量")
+    name, energy, eps, available = _dielectric(source, block)
+    nk = normal * 2
+    keys = _select(components, [k for k in available if k != nk])
+    conditions = f"n0 = {n0:.9g}   θ = {angle:.9g}°   N = {normal}"
+    if angle:
+        conditions += f"   plane {plane_axis}{normal}"
+    coupled = [k for k in eps if k[0] != k[1] and np.any(eps[k])]
+    if coupled:
+        print("警告：对角近似忽略非零耦合", *coupled, file=sys.stderr)
+    values, labels = {}, {}
+    theta = np.deg2rad(angle)
+    c = np.cos(theta)
+    for k in keys:
+        p = angle and k[0] == plane_axis
+        if p and nk not in available:
+            raise ValueError(f"p 偏振还需 {nk} 实虚部，或用 --components 单选可用 s 分量")
+        for required in ([k, nk] if p else [k]):
+            if np.any(eps[required].imag < 0):
+                raise ValueError(f"{required} 虚部为负，无法确认被动介质，请核对响应和符号")
+        labels[k] = (f"p ({k}, {nk})" if p else f"s ({k})") if angle else k
+        with np.errstate(all="ignore"):
+            u2 = np.square(n0 * np.sin(theta))
+            if p:
+                # Tangential E/H impedance, outgoing branch with positive real part.
+                z = np.sqrt((1 - u2 / eps[nk]) / eps[k])
+                a, b = n0*z, c
+            else:
+                a, b = n0*c, np.sqrt(eps[k] - u2)
+            r = np.abs((a-b)/(a+b))**2
+        if not np.isfinite(r).all() or np.any(r > 1 + 1e-12):
+            raise ValueError(f"{k} 反射率非有限或越界，请检查零介电值、入射条件及数值尺度")
+        values[k] = np.minimum(r, 1.)
+    return Reflectance(name, energy, eps, values, conditions, labels)
 
 
 def figure(data, paper, cn):
     x = data.energy
-    peak = max(abs(y).max() for y in data.alpha.values())
+    reflection = isinstance(data, Reflectance)
+    peak = 0 if reflection else max(abs(y).max() for y in data.values.values())
     power = int(np.floor(np.log10(peak))) if peak and not .01 <= peak < 10000 else 0
     unit = (rf"10^{{{power}}}\," if power else "") + r"\mathrm{cm}^{-1}"
     fig = Figure(figsize=(85/25.4, 2.62) if paper else (11, 6.45))
     ax = fig.add_axes([.2, .2, .75, .66] if paper else [.135, .2, .81, .50])
     colors = ("#0000ff", "#883893", "#007c60") if paper else ("#008475", "#3563AD", "#C46026")
-    for i, (key, values) in enumerate(data.alpha.items()):
+    for i, (key, values) in enumerate(data.values.items()):
         ax.plot(x, values / 10.**power, ("-", "--", "-.")[i], color=colors[i],
-                lw=.9 if paper else 2.1, label=key,
+                lw=.9 if paper else 2.1, label=data.labels[key] if reflection else key,
                 marker="o" if len(x) <= 24 else None, ms=3 if paper else 7, mec="white", mew=.5)
     ax.margins(x=.015, y=.07)
     ink = "black" if paper else "#182F46"
     label = dict(size=9 if paper else 12, color=ink, weight="bold" if paper else "normal")
     ax.set_xlabel("光子能量（eV）" if cn else "Photon energy (eV)", **label)
-    ax.set_ylabel(("吸收系数" if cn else "Absorption") + r"  $\alpha$ ($" + unit + "$)", **label)
+    if reflection:
+        ax.set_ylabel("反射率 R（无量纲）" if cn else "Reflectance R (1)", **label)
+        high = max(v.max() for v in data.values.values())
+        scale = high or 1
+        ax.set_ylim(-.035*scale, 1.06*scale)
+        conditions = data.conditions.replace("n0", "$n_0$")
+        if paper:
+            fig.text(.54, .978, "Diagonal model    " + conditions, ha="center", va="top", size=6.6)
+        else:
+            fig.text(.945, .825, conditions.replace("plane", "入射面") if cn else conditions, ha="right", color=ink, size=13)
+    else:
+        ax.set_ylabel(("吸收系数" if cn else "Absorption") + r"  $\alpha$ ($" + unit + "$)", **label)
     ax.locator_params(nbins=5 if paper else 8)
     ax.ticklabel_format(useOffset=False)
     ax.tick_params(labelsize=7 if paper else 11)
@@ -191,12 +272,18 @@ def figure(data, paper, cn):
         ax.grid(axis="y", color="#DCE5EA", lw=.7)
         ax.set_axisbelow(True)
         fig.text(.065, .925, "VASP    /    OPTICS", color=colors[0], weight="bold", size=11)
-        fig.text(.065, .815, "光吸收谱" if cn else "Optical absorption", color=ink, weight="bold", size=22)
+        title = ("光反射谱" if cn else "Optical reflectance") if reflection else (
+            "光吸收谱" if cn else "Optical absorption")
+        fig.text(.065, .815, title, color=ink, weight="bold", size=22)
         fig.text(.945, .925, f"{len(x):,} " + ("个能量点" if cn else "energy points"),
                  ha="right", color=muted, size=10.5)
-        fig.text(.065, .048, "按相对介电张量的对角分量分别计算，方向沿笛卡尔坐标轴。" if cn else
-                 "Calculated separately from the Cartesian diagonal components of relative permittivity.",
-                 size=10.5, color=muted)
+        if reflection:
+            note = ("单界面 · 介电张量对角近似 · N 表示表面法向，入射角相对法线测量。" if cn else
+                    "Single interface, diagonal approximation. N is the surface normal. Angle measured from N.")
+        else:
+            note = ("按相对介电张量的对角分量分别计算，方向沿笛卡尔坐标轴。" if cn else
+                 "Calculated separately from the Cartesian diagonal components of relative permittivity.")
+        fig.text(.065, .048, note, size=10.5, color=muted)
     return fig
 
 

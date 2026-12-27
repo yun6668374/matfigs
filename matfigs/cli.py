@@ -109,11 +109,16 @@ def main():
     conv.add_argument("--segment", type=int, help="从 1 起的电子循环或离子段，默认最后一段")
     conv.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
     conv.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
-    optics = commands.add_parser("optics", help="动态介电函数 → 吸收谱（cm⁻¹）", allow_abbrev=False,
-                                 epilog="示例：%(prog)s ./optical --block 1 --components xx zz -o alpha.png")
+    optics = commands.add_parser("optics", help="动态介电函数 → 吸收谱（cm⁻¹）或反射谱（无量纲）", allow_abbrev=False,
+                                 epilog="示例：%(prog)s ./optical --reflectance --normal z --n0 1 --angle 0 -o R.png")
     optics.add_argument("source", type=Path, help="目录或 vasprun.xml、OUTCAR，支持 gzip")
     optics.add_argument("--block", type=int, help="介电响应序号，从 1 起，多组必选")
-    optics.add_argument("--components", nargs="+", choices=("xx", "yy", "zz"), help="默认全部可用对角分量")
+    optics.add_argument("--components", nargs="+", choices=("xx", "yy", "zz"), help="默认全部可用对角分量，反射仅取横向")
+    optics.add_argument("--reflectance", action="store_true", help="单界面反射率，明确采用介电张量对角近似")
+    optics.add_argument("--normal", choices=list("xyz"), help="表面法向，反射必选")
+    optics.add_argument("--n0", type=float, help="入射介质实折射率，反射必选")
+    optics.add_argument("--angle", type=float, help="相对法线的角度，反射必选，正入射填 0")
+    optics.add_argument("--plane-axis", choices=list("xyz"), help="斜入射面内切向轴，该轴对应 p，另一横轴对应 s")
     optics.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
     optics.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
     args = parser.parse_args()
@@ -135,11 +140,22 @@ def main():
     try:
         if args.command == "optics":
             from matfigs.optics import read_optics, render_optics
-            spectrum = read_optics(source, args.block, args.components)
+            if args.reflectance:
+                from matfigs.optics import read_reflectance
+                spectrum = read_reflectance(source, args.block, args.components, normal=args.normal,
+                                            angle=args.angle, n0=args.n0, plane_axis=args.plane_axis)
+                print("单界面对角近似，N 为法向，入射面由切向轴和法向确定", spectrum.conditions)
+            else:
+                if any(v is not None for v in (args.normal, args.angle, args.n0, args.plane_axis)):
+                    raise ValueError("入射参数需配合 --reflectance")
+                spectrum = read_optics(source, args.block, args.components)
             x = spectrum.energy
             print(spectrum.source, len(x), f"点 {x[0]:g} 至 {x[-1]:.10g} eV", *spectrum.epsilon)
-            for key, y in spectrum.alpha.items():
+            for key, y in spectrum.values.items():
                 j = y.argmax()
+                if args.reflectance:
+                    print(spectrum.labels[key], f"R（无量纲）{y.min():.10g} 至 {y[j]:.10g}，峰位 {x[j]:.10g} eV")
+                    continue
                 print(key, f"最大值 {y[j]:.10g} cm⁻¹ @ {x[j]:.10g} eV，ε = {spectrum.epsilon[key][j]}")
             render_optics(spectrum, args.output, style)
             print(f"{style} → {args.output}")

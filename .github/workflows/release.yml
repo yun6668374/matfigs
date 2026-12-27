@@ -95,7 +95,7 @@ jobs:
           test "$(sha256sum *.zip | cut -d' ' -f1)" = "$DIGEST"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" *.zip *.zip.sha256 -R "$GITHUB_REPOSITORY" \
-            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 optics 光吸收谱，读取 vasprun.xml 或 OUTCAR 的动态介电函数，支持 gzip。多组响应需用 --block 指定序号。按笛卡尔对角分量作标量近似，不求解耦合传播本征模，不做带隙外推。累计支持普通与全部能带、总态密度、元素与轨道投影、总态与分波组合、能带与总态密度两联、OSZICAR 能量变化和吸收谱。每次输出 PPT 或 paper 一种风格。提交 $GITHUB_SHA。
+            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 optics --reflectance 反射谱，读取 vasprun.xml 或 OUTCAR 动态介电函数，支持 gzip。多组响应请指定 --block。显式给出入射折射率、法向和角度，斜入射还需入射面内切向轴。单界面被动半无限介质，采用介电张量对角近似，忽略非对角耦合，不含薄膜干涉。反射率为 0 到 1 的无量纲功率比。累计支持普通与全部能带、总态密度、元素与轨道投影、总态与分波组合、能带与总态密度两联、OSZICAR 能量变化、吸收谱和反射谱。每次输出 PPT 或 paper 一种风格。提交 $GITHUB_SHA。
           从源码安装时在含 pyproject.toml 的目录运行 python -m pip install .，再用 matfigs doctor 自检。离线 ZIP 直接使用下方脚本命令。
           已测 Ubuntu 24.04，无网无显示。运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4。需自备这些依赖，中文字体可选。绘制能带需要与路径匹配的 EIGENVAL，自动网格不能替代能带路径。未在实际超算测试，详见包内 README。
           解压并查看帮助
@@ -113,6 +113,8 @@ jobs:
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py dos ./dos --combined --style paper -o combined.pdf
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py conv ./static -o conv.png
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py optics ./optical -o absorption.png
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py optics ./optical --reflectance --normal z --n0 1 --angle 0 --style ppt -o R.png
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py optics ./optical --reflectance --normal y --n0 1.5 --angle 45 --plane-axis x --style paper -o R.pdf
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py optics ./optical --block 1 --components xx --style paper -o absorption.pdf
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py combo --band-dir ./band --dos-dir ./dos -o combo.png
           ~~~
@@ -151,6 +153,7 @@ jobs:
           python3 "${archive%.zip}/matfigs.py" conv --help | grep -F -- '--segment'
           python3 "${archive%.zip}/matfigs.py" optics --help | grep -F -- '--components'
           python3 "${archive%.zip}/matfigs.py" optics --help | grep -F -- '--block'
+          python3 "${archive%.zip}/matfigs.py" optics --help | grep -F -- '--reflectance'
           python3 "${archive%.zip}/matfigs.py" combo --help | grep -F -- '--dos-shift'
           test "v$(python3 "${archive%.zip}/matfigs.py" --version)" = "$GITHUB_REF_NAME"
           echo "Verified SHA-256 $actual" | tee -a "$GITHUB_STEP_SUMMARY"
