@@ -1,5 +1,20 @@
 # matfigs
 
+## 总态密度
+
+```sh
+python matfigs.py dos ./dos --style ppt -o total.png
+python matfigs.py dos ./dos/vasprun.xml --style paper -o total.pdf
+python matfigs.py dos ./dos/DOSCAR --window -6 6 -o grid.png
+```
+
+每次只生成指定文件，省略风格时使用 ppt。目录优先读 vasprun.xml，缺文件才用 DOSCAR。显式路径只读该文件，解析失败不会混用其他计算。读取每个计算胞的总态密度（states/eV），无需投影、结构或能带目录。单通道只画一条，双通道按上正下负显示，积分仍按原始列在费米处线性插值。paper 黑虚线标出横轴零点。
+
+- 费米能级 EF 取 XML 最后含 DOS 的计算步的 dos/efermi 或 DOSCAR 第六行。可用同一能标的 `--fermi`（eV）覆盖。缺 EF 时显示原始能量，省略费米线与带边。
+- 优先取该 XML 步的 eigenvalues，占据数在满占据或零的 0.0001 以内，且最高满态与最低空态之间有包含 EF 的正隙时，以前者为 VBM 零点。部分占据或无法确认正隙时以 EF 为零。此差值只代表所采样的 k 点。
+- 没有可用本征值时，按每点各通道绝对 DOS 最大值判断。EF 处线性插值不超过 `--threshold`（默认 0 states/eV）时，取左右最近超过阈值的网格点估计带边。两侧不全或 EF 有态则不标隙。粗网格、展宽尾部和阈值会影响结果，低 DOS 也可能被误判为隙。未标隙不能单独证明金属性。
+- 默认聚焦零点附近 −10 至 8 eV，宽隙自动扩展，按数据范围裁剪。可用 `--window 下限 上限` 指定相对横轴范围。终端报告来源、判据和积分。投影、自旋磁化矢量和按体积归一化不在此命令范围内。
+
 ## 环境要求与自检
 
 运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4。程序从 VASP 计算目录生成 PNG 或 PDF，运行时无需联网、图形桌面、Git 或 pip。请使用 UTF-8 环境和可写的 Matplotlib 缓存目录。
@@ -14,12 +29,12 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 
 ## 离线运行
 
-从 [v0.4.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.4.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
+从 [v0.5.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.5.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
 
 ```sh
-sha256sum -c matfigs-v0.4.0-portable.zip.sha256
-unzip matfigs-v0.4.0-portable.zip
-cd matfigs-v0.4.0-portable
+sha256sum -c matfigs-v0.5.0-portable.zip.sha256
+unzip matfigs-v0.5.0-portable.zip
+cd matfigs-v0.5.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

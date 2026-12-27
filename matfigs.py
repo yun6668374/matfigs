@@ -40,7 +40,7 @@ def doctor():
 
 
 def main():
-    parser = Parser(prog="matfigs.py", description="离线绘制 VASP 能带", allow_abbrev=False)
+    parser = Parser(prog="matfigs.py", description="离线绘制 VASP 能带和总态密度", allow_abbrev=False)
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(required=True, dest="command")
     commands.add_parser("doctor", help="检查 Python、绘图依赖和字体")
@@ -52,19 +52,43 @@ def main():
     band.add_argument("--fermi", type=float, help="金属的费米能级，使用 EIGENVAL 原始能量标尺（eV）")
     band.add_argument("--style", action="append", choices=("ppt", "paper"), help="只选一次，默认 ppt")
     band.add_argument("-o", "--output", required=True, type=Path, help="新文件路径（PNG 或 PDF）")
+    dos = commands.add_parser("dos", help="总态密度（states/eV）", allow_abbrev=False)
+    dos.add_argument("source", type=Path, help="DOSCAR、vasprun.xml 或目录（优先 XML）")
+    dos.add_argument("--fermi", type=float, help="同次计算原始能量标尺的 EF (eV)")
+    dos.add_argument("--threshold", type=float, default=0., help="无占据数据时的 DOS 阈值 (states/eV)")
+    dos.add_argument("--window", type=float, nargs=2, help="相对绘图零点的能量窗口 (eV)")
+    dos.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
+    dos.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
     args = parser.parse_args()
     os.environ["MPLBACKEND"] = "Agg"
     if args.command == "doctor":
         parser.exit(doctor())
     if args.style and len(args.style) != 1:
-        band.error("--style 只能指定一次")
+        commands.choices[args.command].error("--style 只能指定一次")
     style = args.style[0] if args.style else "ppt"
     source = args.source
-    if source.is_file() and source.name == "EIGENVAL":
+    if args.command == "dos":
+        pass
+    elif source.is_file() and source.name == "EIGENVAL":
         source = source.parent
     elif not source.is_dir():
         band.error("请提供已有目录或 EIGENVAL 文件")
     try:
+        if args.command == "dos":
+            from matfigs.dos import read_dos
+            from matfigs.dos_plot import render_dos
+            data = read_dos(source, args.threshold, args.fermi)
+            print(data.source, len(data.energy), "点", data.density.shape[1], "通道", data.criterion)
+            if data.fermi is not None:
+                print(f"EF {data.fermi:.8f} eV")
+            if data.edges:
+                print(f"VBM {data.zero:.6f} eV，CBM {data.edges[1]:.6f} eV，"
+                      f"DOS 带隙 {data.gap:.6f} eV，EF − VBM {data.fermi-data.zero:+.4f} eV")
+            print("零点", data.reference or "原始能量", "EF 积分电子数",
+                  data.counts if data.counts is not None else "不可用")
+            render_dos(data, args.output, style, args.window)
+            print(f"{style} → {args.output}")
+            return
         from matfigs.band import read_band
         from matfigs.band_plot import render
         data = read_band(source, fermi=args.fermi)

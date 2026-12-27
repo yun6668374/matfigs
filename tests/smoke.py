@@ -66,6 +66,14 @@ def check(root, launcher):
     run("band", source, "-o", "bad.png", ok=False)
     assert "POSCAR" in run("band", root, "-o", "bad.png", ok=False)
     assert not (root / "bad.png").exists()
+    (source / "DOSCAR").write_text("1\na\nb\nc\nX\n3 -1 3 0 1\n-1 1 0\n0 0 1\n3 1 2\n")
+    assert "DOS 带隙 4.000000" in run("dos", source, "-o", "dos.png")
+    run("dos", source, "--style", "ppt", "-o", "dos-ppt.png")
+    assert (root / "dos.png").read_bytes() == (root / "dos-ppt.png").read_bytes()
+    run("dos", source, "--style", "paper", "-o", "dos.pdf")
+    assert (root / "dos.pdf").read_bytes().startswith(b"%PDF")
+    run("dos", source, "--style", "ppt", "--style", "paper", "-o", "bad.png", ok=False)
+    run("dos", source, "-o", "dos.png", ok=False)
     print("Smoke tests passed")
 
 

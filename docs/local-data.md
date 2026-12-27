@@ -13,11 +13,14 @@
 
 从 v0.4.0 起可直接读取 Line-mode 端点及其 `!` 注释，缺少名称时显示坐标。请保留与 EIGENVAL 同次计算的原始 KPOINTS。可保留对应的 INCAR 和 OUTCAR 核对计算参数。请将自洽计算、能带路径和态密度计算的同名文件分别保存，避免混用。
 
+## 总态密度
+
+从 v0.5.0 起，dos 命令直接读取含总态密度的 vasprun.xml 或 DOSCAR。目录中两者都存在时优先 XML，也可明确指定文件。只需同次计算的能量和总态密度，无需投影或独立能带计算。费米能级来源、占据判据和网格估算限制见 [README](../README.md)。
+
 ## 其他计算的目录示例
 
 |目录示例|建议保留的输入|
 |---|---|
-|dos/|DOSCAR 或 vasprun.xml，以及同次计算的结构、元素与能量参考信息|
 |conv/|OSZICAR，必要时配套 OUTCAR|
 |optics/|含介电函数的 vasprun.xml|
 |mag/|各磁构型独立子目录，例如 FM/ 和 G-AFM/，各自保留 OUTCAR、CONTCAR 和位点信息|
