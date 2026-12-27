@@ -1,2 +1,2 @@
-"""Headless VASP band, DOS and energy history plots."""
-__version__ = "0.11.0"
+"""Headless VASP band, DOS, energy history and optical plots."""
+__version__ = "0.12.0"

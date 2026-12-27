@@ -22,8 +22,22 @@ pip 需要能取得构建依赖 setuptools 和运行依赖 NumPy、Matplotlib。
 |`dos --pdos`、`--orbitals`、`--combined`|元素、轨道、总态与分波组合|投影需位点映射和相应分量。四分量投影仅取电荷|
 |`combo`|普通能带与总 DOS|核对结构与通道，还需可比的能量参考|
 |`conv`|电子或离子能量变化|OSZICAR，不能据此判定力收敛|
+|`optics`|光吸收谱|含动态介电函数的 vasprun.xml 或 OUTCAR|
 
 用 `matfigs dos --help` 等查看选项。示例中的目录和文件名请换为自己的输入。未指定输入文件时，各命令按下文约定在目录中查找。读取失败时检查文件是否完整，输出重名时换一个文件名。
+
+## 光吸收谱
+
+```sh
+python matfigs.py optics ./optical -o absorption.png
+python matfigs.py optics ./optical/vasprun.xml.gz --block 1 --components xx zz --style paper -o absorption.pdf
+```
+
+目录依次查找 vasprun.xml、vasprun.xml.gz、OUTCAR、OUTCAR.gz。可直接指定其他文件名。读取 XML 的 dielectricfunction 或 OUTCAR 成对的 IMAGINARY / REAL DIELECTRIC FUNCTION 表。多组响应时先查看命令列出的名称和序号，再用 `--block` 从 1 起选择。无名称时请核实计算设置，不能凭序号推断响应类型。静态介电常数和 DOS 无法代替光谱。
+
+实部和虚部须有同一组非负、严格递增的光子能量（eV，至少两点，允许不等距），并有 energy 与张量列名。按列名配对，不插值、不平移零点。默认画齐全的 xx、yy、zz，也可按指定顺序选择。图中纵轴的 10 次幂是显示倍率。命令行报告原始 cm⁻¹ 最大采样值及对应能量和介电值。
+
+假设相对磁导率为 1，对各笛卡尔对角分量按标量近似计算 αᵢ = 2E Im√εᵢᵢ / (ℏc)，ε 为无量纲复相对介电函数，ℏc 约为 1.97327 × 10⁻⁵ eV·cm。虚部为负时保留符号并告警。方向表示电场分量。存在非对角耦合时，这一结果不能直接解释为指定入射方向的传播本征模。无方向平均、拟合或带隙外推。
 
 ## 单次计算的能量变化
 
@@ -128,9 +142,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.11.0-portable.zip.sha256
-unzip matfigs-v0.11.0-portable.zip
-cd matfigs-v0.11.0-portable
+sha256sum -c matfigs-v0.12.0-portable.zip.sha256
+unzip matfigs-v0.12.0-portable.zip
+cd matfigs-v0.12.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

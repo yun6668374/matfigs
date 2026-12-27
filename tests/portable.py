@@ -7,7 +7,8 @@ from zipfile import ZipFile, ZIP_DEFLATED
 FILES = ("LICENSE", "README.md", "requirements.txt", "matfigs.py",
          "matfigs/__init__.py", "matfigs/cli.py", "matfigs/__main__.py",
          "matfigs/band.py", "matfigs/band_plot.py",
-         "matfigs/dos.py", "matfigs/dos_plot.py", "matfigs/combo.py", "matfigs/conv.py")
+         "matfigs/dos.py", "matfigs/dos_plot.py", "matfigs/combo.py", "matfigs/conv.py",
+         "matfigs/optics.py")
 mode, tag = sys.argv[1:]
 base = f"matfigs-{tag}-portable"
 archive = Path(base + ".zip")

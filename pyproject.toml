@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "matfigs"
 dynamic = ["version", "dependencies"]
-description = "Headless VASP band, density of states and convergence plots"
+description = "Headless VASP band, density of states, convergence and absorption plots"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"

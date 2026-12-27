@@ -54,7 +54,7 @@ def main():
                 stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     prog = {"matfigs.py": "python matfigs.py", "__main__.py": "python -m matfigs"}.get(
         Path(sys.argv[0]).name, "matfigs")
-    parser = Parser(prog=prog, description="离线绘制 VASP 能带、态密度、两联图与收敛曲线",
+    parser = Parser(prog=prog, description="离线绘制 VASP 能带、态密度、两联图、收敛曲线与吸收谱",
                     epilog="每次输出一个新 PNG 或 PDF。默认 ppt，可指定一次 --style paper。"
                            "用 %(prog)s 子命令 --help 查看示例。", allow_abbrev=False)
     parser.add_argument("--version", action="version", version=__version__)
@@ -109,6 +109,13 @@ def main():
     conv.add_argument("--segment", type=int, help="从 1 起的电子循环或离子段，默认最后一段")
     conv.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
     conv.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
+    optics = commands.add_parser("optics", help="动态介电函数 → 吸收谱（cm⁻¹）", allow_abbrev=False,
+                                 epilog="示例：%(prog)s ./optical --block 1 --components xx zz -o alpha.png")
+    optics.add_argument("source", type=Path, help="目录或 vasprun.xml、OUTCAR，支持 gzip")
+    optics.add_argument("--block", type=int, help="介电响应序号，从 1 起，多组必选")
+    optics.add_argument("--components", nargs="+", choices=("xx", "yy", "zz"), help="默认全部可用对角分量")
+    optics.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
+    optics.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
     args = parser.parse_args()
     os.environ["MPLBACKEND"] = "Agg"
     if args.command == "doctor":
@@ -126,6 +133,17 @@ def main():
         elif not source.is_dir():
             band.error(f"请提供已有目录或 EIGENVAL 文件，收到 {source}")
     try:
+        if args.command == "optics":
+            from matfigs.optics import read_optics, render_optics
+            spectrum = read_optics(source, args.block, args.components)
+            x = spectrum.energy
+            print(spectrum.source, len(x), f"点 {x[0]:g} 至 {x[-1]:.10g} eV", *spectrum.epsilon)
+            for key, y in spectrum.alpha.items():
+                j = y.argmax()
+                print(key, f"最大值 {y[j]:.10g} cm⁻¹ @ {x[j]:.10g} eV，ε = {spectrum.epsilon[key][j]}")
+            render_optics(spectrum, args.output, style)
+            print(f"{style} → {args.output}")
+            return
         if args.command == "conv":
             from matfigs.conv import read_conv, render_conv
             curve = read_conv(source, args.steps, args.field, args.segment)

@@ -28,7 +28,7 @@ def check(root, launcher):
 
     run("--help")
     assert "matplotlib" in run("doctor")
-    for cmd in ("band", "dos", "combo", "conv"):
+    for cmd in ("band", "dos", "combo", "conv", "optics"):
         help_text = run(cmd, "--help")
         assert "示例" in help_text and "--style" in help_text
         assert "PNG" in help_text and "PDF" in help_text
@@ -117,6 +117,15 @@ def check(root, launcher):
     run("conv", source, "--steps", "ionic", "--style", "paper", "-o", "ionic.pdf")
     run("conv", source, "--style", "paper", "--style", "ppt", "-o", "bad.png", ok=False)
     run("conv", source, "-o", "conv.png", ok=False)
+    optic = source / "光谱 sample"
+    optic.write_text("IMAGINARY DIELECTRIC FUNCTION\nenergy XX\n0 0\n1 4\n\n"
+                     "REAL DIELECTRIC FUNCTION\nenergy XX\n0 1\n1 3\n")
+    assert "101354" in run("optics", optic, "-o", "alpha.png")
+    run("optics", optic, "--style", "ppt", "-o", "alpha-ppt.png")
+    assert (root / "alpha.png").read_bytes() == (root / "alpha-ppt.png").read_bytes()
+    run("optics", optic, "--style", "paper", "-o", "alpha.pdf")
+    run("optics", optic, "--style", "paper", "--style", "ppt", "-o", "bad.png", ok=False)
+    run("optics", optic, "-o", "alpha.png", ok=False)
     print("Smoke tests passed")
 
 
