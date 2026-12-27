@@ -1,0 +1,115 @@
+name: Test and release
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check version and tag
+        run: |
+          tag=v$(python3 matfigs.py --version)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            test "$GITHUB_REF_NAME" = "$tag"
+            test "$GITHUB_SHA" = "$(git rev-parse origin/main)"
+          fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Prepare Linux dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk python3-venv
+          /usr/bin/python3 -m venv /tmp/plot-env
+          /tmp/plot-env/bin/python -m pip install numpy==1.26.4 matplotlib==3.8.4
+          /tmp/plot-env/bin/python -V
+      - id: build
+        run: |
+          digest=$(python3 tests/portable.py build "$TAG")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          cat *.zip.sha256
+      - name: Extract and test offline without a display or source imports
+        run: |
+          area=$(mktemp -d)
+          cp *.zip tests/smoke.py "$area/"
+          cd "$area"
+          sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
+            HOME="$area" PATH=/tmp/plot-env/bin:/usr/bin:/bin LANG=C.UTF-8 TAG="$TAG" \
+            bash -eu -c '
+              test "$(id -u)" != 0
+              test -z "${DISPLAY-}"
+              unzip -q *.zip
+              python -I smoke.py "matfigs-$TAG-portable/matfigs.py"
+            '
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: portable
+          path: |
+            *.zip
+            *.zip.sha256
+          if-no-files-found: error
+  publish:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable
+      - name: Publish tested files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.test.outputs.digest }}
+        run: |
+          sha256sum -c *.zip.sha256
+          test "$(sha256sum *.zip | cut -d' ' -f1)" = "$DIGEST"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" *.zip *.zip.sha256 -R "$GITHUB_REPOSITORY" \
+            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "普通能带，PPT 双面板和 paper 单面板。提交 $GITHUB_SHA。
+          已测 Ubuntu 24.04，无网无显示，Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4、Noto CJK。需自备这些依赖，未在实际超算测试。仅支持双自旋等点数路径，详见包内 README。
+          解压并查看帮助
+          ~~~sh
+          sha256sum -c matfigs-$GITHUB_REF_NAME-portable.zip.sha256
+          unzip matfigs-$GITHUB_REF_NAME-portable.zip
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py --help
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py band ./band -o band.png
+          ~~~
+          SHA-256 $DIGEST"
+  verify:
+    needs: [test, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tests
+      - name: Download public assets without credentials
+        env:
+          DIGEST: ${{ needs.test.outputs.digest }}
+        run: |
+          archive="matfigs-$GITHUB_REF_NAME-portable.zip"
+          for file in "$archive" "$archive.sha256"; do
+            curl -q -fsSL --retry 5 --retry-all-errors -o "$file" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$file"
+          done
+          sha256sum -c "$archive.sha256"
+          actual=$(python3 tests/portable.py verify "$GITHUB_REF_NAME")
+          test "$actual" = "$DIGEST"
+          unzip -q "$archive"
+          python3 "${archive%.zip}/matfigs.py" --help
+          echo "Verified SHA-256 $actual" | tee -a "$GITHUB_STEP_SUMMARY"

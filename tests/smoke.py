@@ -1,0 +1,54 @@
+"""Exercise a standalone launcher with synthetic values, from outside the project."""
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tempfile
+
+
+def check(root, launcher):
+    source = root / "路径 test"
+    source.mkdir()
+    (source / "POSCAR").write_text("test\n1\n1 0 0\n0 1 0\n0 0 1\n", encoding="utf8")
+    k = ["0 0 0 1", "0 0 0 0", ".25 0 0 0", ".5 0 0 0",
+         "0 .5 0 0", "0 .25 0 0", "0 0 0 0"]
+    (source / "KPOINTS").write_text("test G-X|Y-G\n7\nReciprocal\n" + "\n".join(k), encoding="utf8")
+    raw = "1 1 1 2\n1\n1\nCAR\nTest\n2 7 2\n"
+    for point, v, c in zip(k, [1, -1, 0, -1, -2, -1, -1], [2, 4, 5, 3, 4, 5, 4]):
+        raw += f"\n{point}\n1 {v} {v} 1 1\n2 {c} {c} 0 0\n"
+    eig = source / "EIGENVAL"
+    eig.write_text(raw, encoding="utf8")
+
+    def run(*args, ok=True):
+        result = subprocess.run([sys.executable, launcher, *args], cwd=root,
+                                capture_output=True, text=True, encoding="utf8")
+        assert (result.returncode == 0) == ok, (args, result.stdout, result.stderr)
+        assert "Traceback" not in result.stderr and "Glyph " not in result.stderr, result.stderr
+        return result.stdout if ok else result.stderr
+
+    run("--help")
+    run("band", "--help")
+    assert "间接带隙 3.000000" in run("band", source.name, "-o", "default.png")
+    assert {p.name for p in root.iterdir()} == {source.name, "default.png"}
+    run("band", eig, "--style", "ppt", "-o", "ppt.png")
+    assert (root / "ppt.png").read_bytes() == (root / "default.png").read_bytes()
+    run("band", source, "--style", "paper", "-o", root / "论文 图.pdf")
+    assert (root / "论文 图.pdf").read_bytes().startswith(b"%PDF")
+    assert len(list(root.iterdir())) == 4
+    run("band", source, "-o", "ppt.png", ok=False)
+    for styles in [("both",), ("ppt", "--style", "paper"), ("ppt", "--style", "ppt")]:
+        run("band", source, "--style", *styles, "-o", "bad.png", ok=False)
+    if os.name == "posix" and os.getuid() != 0:
+        assert "权限" in run("band", source, "-o", "/root/denied.png", ok=False)
+    eig.write_text(raw.replace("1 1\n2 4", "0.5 1\n2 4"), encoding="utf8")
+    assert "部分占据" in run("band", source, "-o", "bad.png", ok=False)
+    eig.write_text(raw[:-20], encoding="utf8")
+    run("band", source, "-o", "bad.png", ok=False)
+    assert "POSCAR" in run("band", root, "-o", "bad.png", ok=False)
+    assert not (root / "bad.png").exists()
+    print("Smoke tests passed")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        check(Path(folder), Path(sys.argv[1]).resolve())
