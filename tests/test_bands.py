@@ -9,7 +9,7 @@ import warnings
 
 import numpy as np
 
-from matfigs.band import read_band
+from matfigs.band import read_band, _path
 from matfigs.band_plot import _ppt, _paper, _full_ppt, render
 
 
@@ -42,6 +42,26 @@ def sample(folder, case):
             else:
                 lines.append(f"{j} {up} {down} {occ} {occ}")
     (folder / "EIGENVAL").write_text("\n".join(lines) + "\n", encoding="utf8")
+
+
+def line_sample(folder, gap, count=101, nb=40):
+    folder.mkdir(exist_ok=True)
+    (folder / "POSCAR").write_text("test\n-64\n2 0 0\n0 2 0\n0 0 2\n", encoding="utf8")
+    nodes = [(0, 0, "Γ"), (.5, 0, "X"), (.5, .5, "M"), (0, 0, "Γ")]
+    lines = ["arbitrary title", f"{count} ! points", "Line-mode", "Reciprocal"]
+    eig = ["1 1 1 1", "1", "1", "CAR", "Synthetic", f"{nb} {3*count} {nb}"]
+    for a, b in zip(nodes, nodes[1:]):
+        lines.extend([f"{x} {y} 0 ! {name}" for x, y, name in (a, b)])
+        lines.append("")
+        for x, y in np.linspace(a[:2], b[:2], count):
+            eig.extend(["", f"{x} {y} 0 1"])
+            for j in range(nb):
+                filled = j < nb//2
+                v = (j-nb//2+1)*.35 - x*x - y*y
+                c = gap + (j-nb//2)*.32 + 2*x*x + y*y
+                eig.append(f"{j+1} {v if filled else c:.9f} {2 if filled else 0}")
+    (folder / "KPOINTS").write_text("\n".join(lines), encoding="utf8")
+    (folder / "EIGENVAL").write_text("\n".join(eig), encoding="utf8")
 
 
 class BandsTest(unittest.TestCase):
@@ -95,6 +115,59 @@ class BandsTest(unittest.TestCase):
         self.assertEqual(data.fermi, -.05)
         np.testing.assert_allclose(data.relative, data.energy + .05)
         self.assertEqual(read_band(self.root, fermi=0).fermi, 0)
+
+    def test_line_mode_volume_and_dense_edges(self):
+        for gap in (.01, .15, 12.):
+            line_sample(self.root, gap)
+            data = read_band(self.root)
+            self.assertEqual(data.labels, ["Γ", "X", "M", "Γ"])
+            self.assertEqual(data.energy.shape, (1, 303, 40))
+            np.testing.assert_allclose(data.reciprocal, np.eye(3)*np.pi/2)
+            np.testing.assert_allclose(np.diff(data.ticks), np.array([1, 1, np.sqrt(2)])*np.pi/4)
+            self.assertAlmostEqual(data.gap, gap)
+            axes = _ppt(data, english=True).axes
+            self.assertGreater(axes[0].get_ylim()[1], gap)
+            self.assertLess(axes[0].get_xlim()[0], 0)
+            if gap > 8:
+                self.assertEqual(len(axes), 3)
+                self.assertGreater(axes[1].get_ylim()[0], 10)
+                self.assertLess(axes[2].get_ylim()[1], 1)
+            else:
+                self.assertIn(f"{gap:.2f}", axes[0].get_title(loc="right"))
+                self.assertIn(f"{gap:.2f}", _paper(data).axes[0].get_title(loc="right"))
+                if gap < .1:
+                    from matplotlib.backends.backend_agg import FigureCanvasAgg
+                    canvas = FigureCanvasAgg(axes[0].figure)
+                    canvas.draw()
+                    self.assertGreater(axes[1].yaxis.label.get_window_extent(canvas.get_renderer()).x0, 0)
+
+    def test_line_labels_and_cartesian(self):
+        sample(self.root, "single")
+        p = self.root / "KPOINTS"
+        p.write_text("ignore\n11\nline mode\nCartesian\n0 0 0 ! G\n"
+                     "0.166666666667 0 0 ! X_1\n\n0 0.166666666667 0 ! K'\n"
+                     "0 0 0 Gamma\n", encoding="utf8")
+        d = read_band(self.root)
+        self.assertEqual(d.labels, ["G", "X_1|K'", "Gamma"])
+        self.assertEqual(d.x[10], d.x[11])
+        p.write_text(p.read_text().replace("11\n", "12\n"), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "24 .*22"):
+            read_band(self.root)
+
+    def test_explicit_mismatch_and_annotations(self):
+        line_sample(self.root, 2, 11)
+        p = self.root / "KPOINTS"
+        k = _path(self.root)[1]
+        rows = [f"{x} {y} 0 1" for x, y, _, _ in k]
+        p.write_text("G-X|M-G\n33\nReciprocal\n" + "\n".join(rows))
+        with self.assertRaisesRegex(ValueError, "解析为 2 段.*识别出 3 段"):
+            read_band(self.root)
+        rows = [rows[i] + (" ! " + label if label else "")
+                for i, label in [(0,"A"),(4,""),(10,"B"),(12,""),(15,""),(21,"C")]]
+        p.write_text("explicit\n6\nReciprocal\n" + "\n".join(rows))
+        result = _path(self.root)
+        self.assertEqual(result[-1], ["A", "B", "C"])
+        self.assertEqual(result[3], [slice(0, 3), slice(2, 6)])
 
     def test_english_fallback(self):
         sample(self.root, "wide")

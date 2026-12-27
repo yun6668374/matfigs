@@ -11,7 +11,7 @@
 |vasprun.xml、KPOINTS|从 XML 读取本征值、占据数与晶格，从 KPOINTS 核对高对称点标签和路径分段|
 |EIGENVAL、KPOINTS、POSCAR|从 EIGENVAL 读取本征值与占据数，结合路径和实际使用的晶格计算倒空间距离|
 
-若 KPOINTS 未写高对称点名称，建议另存路径说明。可保留对应的 INCAR 和 OUTCAR 核对计算参数。请将自洽计算、能带路径和态密度计算的同名文件分别保存，避免混用。
+从 v0.4.0 起可直接读取 Line-mode 端点及其 `!` 注释，缺少名称时显示坐标。请保留与 EIGENVAL 同次计算的原始 KPOINTS。可保留对应的 INCAR 和 OUTCAR 核对计算参数。请将自洽计算、能带路径和态密度计算的同名文件分别保存，避免混用。
 
 ## 其他计算的目录示例
 

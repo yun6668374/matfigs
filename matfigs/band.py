@@ -40,54 +40,179 @@ class Bands:
         return "EF" if self.fermi is not None else None
 
 
-def _path(folder):
-    with (folder / "POSCAR").open(encoding="utf-8") as f:
+def _lattice(folder):
+    with (folder / "POSCAR").open(encoding="utf-8-sig") as f:
         next(f)
-        scale, = map(float, next(f).split())
+        scale = np.array(re.split(r"[!#]", next(f))[0].split(), float)
         cell = np.array([next(f).split()[:3] for _ in range(3)], float)
-    if not np.isfinite(scale) or scale <= 0 or not np.isfinite(cell).all():
-        raise ValueError("需要正的单一 POSCAR 缩放系数和有效晶格")
-    reciprocal = 2 * np.pi * np.linalg.inv(cell * scale).T
-    with (folder / "KPOINTS").open(encoding="utf-8") as f:
-        route = next(f).strip().split()[-1]
-        count = int(next(f))
-        if not next(f).lower().startswith("r"):
-            raise ValueError("仅支持显式 Reciprocal 路径")
-        points = np.array([next(f).split()[:4] for _ in range(count)], float)
-    if points.shape != (count, 4) or not np.isfinite(points).all() or (points[:, 3] < 0).any():
-        raise ValueError("请核对 KPOINTS 坐标和权重")
-    path = points[:, 3] == 0
-    if not path.any() or not path[path.argmax():].all():
-        raise ValueError("请将零权重路径点连续放在网格之后")
-    if not re.fullmatch(r"[A-Za-zΓ]+\d*(?:[-|][A-Za-zΓ]+\d*)+", route):
-        raise ValueError("请在 KPOINTS 首行末尾给出路径，如 G-L-B1|B-Z")
-    groups = [part.split("-") for part in route.split("|")]
-    edges = [(a, b) for group in groups for a, b in zip(group, group[1:])]
-    k = points[path, :3]
-    size, rem = divmod(len(k), len(edges))
-    if min(map(len, groups)) < 2 or rem or size < 2:
-        raise ValueError("路径各段需等点数并包含两端")
-    segments, labels, ticks = [], [], [0.]
-    x = np.empty(len(k))
-    for j, (a, b) in enumerate(edges):
-        seg = slice(j * size, (j + 1) * size)
-        q = k[seg]
-        step = np.diff(q, axis=0)
-        if not np.allclose(step, step[0], atol=1e-8, rtol=0) or not step[0].any():
-            raise ValueError("路径分段与坐标不符，请核对 KPOINTS")
-        if j:
-            joined = edges[j - 1][1] == a
-            if joined != np.allclose(q[0], k[seg.start - 1], atol=1e-8, rtol=0):
-                raise ValueError("路径断点与坐标不符")
-            if not joined:
-                labels[-1] += "|" + a
+    if cell.shape != (3, 3) or not np.isfinite(cell).all() or not np.isfinite(scale).all():
+        raise ValueError("POSCAR 晶格或缩放系数无效")
+    volume = abs(np.linalg.det(cell))
+    if not volume:
+        raise ValueError("POSCAR 晶格体积为零")
+    if scale.size == 1 and scale[0] < 0:
+        scale = np.cbrt(-scale / volume)
+    if scale.size not in (1, 3) or np.any(scale <= 0):
+        raise ValueError("POSCAR 需单个非零缩放值或三个正缩放值")
+    return 2 * np.pi * np.linalg.inv(cell * scale).T, cell
+
+
+def _rows(stream, width):
+    for line in stream:
+        body, _, label = line.partition("!")
+        parts = body.split()
+        if not parts or parts[0].startswith("#"):
+            continue
+        if len(parts) < width:
+            raise ValueError(f"KPOINTS 坐标行至少需要 {width} 列：{body.strip()}")
+        values = np.array(parts[:width], float)
+        if not np.isfinite(values).all():
+            raise ValueError("KPOINTS 包含非有限坐标或权重")
+        yield values, label.strip() or " ".join(parts[width:])
+
+
+def _route(header):
+    # Legacy explicit files may end their title with a path, e.g. G-L-B1|B-Z.
+    token = header.split()[-1] if header.split() else ""
+    if not re.fullmatch(r"[\wΓ']+(?:[-|][\wΓ']+)+", token) or "-" not in token:
+        return []
+    groups = [part.split("-") for part in token.split("|")]
+    if any(len(group) < 2 for group in groups):
+        raise ValueError(f"KPOINTS 首行路径 {token} 有孤立标签，请检查断点 |")
+    return [(a, b) for group in groups for a, b in zip(group, group[1:])]
+
+
+def _explicit_segments(k, names, edges):
+    # Repeated endpoints delimit segments. A turn without a repeated point
+    # shares its vertex. Do not count a jump between two runs as a band.
+    step = np.diff(k, axis=0)
+    lengths = np.linalg.norm(step, axis=1)
+    if len(k) < 2:
+        raise ValueError("KPOINTS 路径至少需要两个点")
+    spans = []
+    start = 0
+    for i, length in enumerate(lengths):
+        if length < 1e-10:
+            if i > start:
+                spans.append((start, i))
+            start = i + 1
+        elif i > start:
+            turn = np.linalg.norm(step[i]/length - step[i-1]/lengths[i-1]) > 2e-4
+            if turn or names[i]:
+                spans.append((start, i))
+                start = i
+    if start < len(k)-1:
+        spans.append((start, len(k)-1))
+    if not spans:
+        raise ValueError("KPOINTS 路径没有非零长度的线段")
+    # Adjacent, independently labelled endpoints may delimit a discontinuity.
+    # Only drop a one-step connector when the segmentation supports a break.
+    if edges:
+        size, rem = divmod(len(k), len(edges))
+        if not rem and size >= 2:
+            trial = [(i, i+size-1) for i in range(0, len(k), size)]
+            def straight(a, b):
+                return (np.all(lengths[a:b] > 0) and
+                        np.isclose(lengths[a:b].sum(), np.linalg.norm(k[b]-k[a]),
+                                   rtol=1e-7, atol=1e-9))
+            if all(straight(a, b) for a, b in trial) and all(
+                    (edges[i-1][1] == edges[i][0]) == (lengths[a-1] < 1e-10)
+                    for i, (a, _) in enumerate(trial) if i):
+                return trial
+    runs = []
+    for i, (a, b) in enumerate(spans):
+        if (i and i+1 < len(spans) and b == a+1 and
+                spans[i-1][1] == a and spans[i+1][0] == b and
+                spans[i-1][0] < a-1 and spans[i+1][1] > b+1):
+            if ((edges and len(runs) < len(edges) and
+                 edges[len(runs)-1][1] != edges[len(runs)][0]) or
+                    (names[a] and names[b] and lengths[a] > 3*max(lengths[a-1], lengths[b]))):
+                continue
+        runs.append((a, b))
+    if edges and len(edges) != len(runs):
+        parsed = "、".join(f"{a}→{b}" for a, b in edges)
+        raise ValueError(f"KPOINTS 标签解析为 {len(edges)} 段（{parsed}），"
+                         f"坐标识别出 {len(runs)} 段（{len(k)} 点）。"
+                         "请检查是否漏写中间段；- 表示连接，| 表示断开。")
+    if edges:
+        for i, (a, _) in enumerate(runs[1:], 1):
+            prev = runs[i-1][1]
+            if (edges[i-1][1] == edges[i][0]) != np.allclose(k[prev], k[a], atol=1e-8, rtol=0):
+                raise ValueError(f"第 {i}、{i+1} 段标签与坐标连接关系不符，请检查 - 或 |")
+    return runs
+
+
+def _path(folder):
+    reciprocal, cell = _lattice(folder)
+    with (folder / "KPOINTS").open(encoding="utf-8-sig") as f:
+        header = next(f).strip()
+        count = int(next(f).split()[0])
+        mode = next(f).strip().lower()
+        if count <= 0:
+            raise ValueError("自动网格未指定能带路径，请提供与 EIGENVAL 对应的 Line-mode 或显式路径")
+        line_mode = mode.startswith("l")
+        coord = next(f).strip().lower() if line_mode else mode
+        cartesian = coord.startswith(("c", "k"))
+        if line_mode:
+            rows = list(_rows(f, 3))
+            if count < 2 or not rows or len(rows) % 2:
+                raise ValueError(f"Line-mode 读到 {len(rows)} 个端点，每段需要一对端点和至少两个采样点")
+            blocks, spans, edges = [], [], []
+            for i in range(0, len(rows), 2):
+                (p, a), (q, b) = rows[i:i+2]
+                start = len(blocks)*count
+                blocks.append(np.linspace(p, q, count))
+                spans.append((start, start+count-1))
+                edges.append((a, b))
+            points = np.column_stack((np.vstack(blocks), np.ones(len(blocks)*count)))
+            path = np.ones(len(points), bool)
         else:
-            labels.append(a)
-        labels.append(b)
+            stream = _rows(f, 4)
+            rows = [next(stream) for _ in range(count)]
+            points = np.array([v for v, _ in rows])
+            if (points[:, 3] < 0).any():
+                raise ValueError("KPOINTS 权重不能为负")
+            path = points[:, 3] == 0
+            if not path.any():
+                path[:] = True
+            names = [name for (_, name), keep in zip(rows, path) if keep]
+            edges = [] if any(names) else _route(header)
+            spans = _explicit_segments(points[path, :3], names, edges)
+            if edges:
+                edges = [tuple("Γ" if s in ("G", "Gamma") else s for s in pair) for pair in edges]
+            else:
+                edges = [(names[a], names[b]) for a, b in spans]
+    if cartesian:
+        points[:, :3] = points[:, :3] @ cell.T
+    k = points[path, :3]
+    segments, labels, ticks = [], [], [0.]
+    x = np.full(len(k), np.nan)
+    for j, ((start, end), (a, b)) in enumerate(zip(spans, edges)):
+        seg = slice(start, end+1)
+        distance = np.linalg.norm(np.diff(k[seg], axis=0) @ reciprocal, axis=1)
+        if not distance.sum():
+            raise ValueError(f"KPOINTS 第 {j+1} 段起终点重合，无法计算路径长度")
+        if j:
+            prev = spans[j-1][1]
+            same = np.allclose(k[prev], k[start], atol=1e-9, rtol=0)
+            if same and (not a or not edges[j-1][1] or labels[-1] == a):
+                if a:
+                    labels[-1] = a
+            else:
+                labels[-1] += "|" + (a or _coordinate(k[start]))
+        else:
+            labels.append(a or _coordinate(k[start]))
+        labels.append(b or _coordinate(k[end]))
         segments.append(seg)
-        x[seg] = ticks[-1] + np.r_[0., np.linalg.norm(step @ reciprocal, axis=1).cumsum()]
-        ticks.append(x[seg.stop - 1])
+        x[seg] = ticks[-1] + np.r_[0., distance.cumsum()]
+        ticks.append(x[end])
+    if not np.isfinite(x).all():
+        raise ValueError("KPOINTS 含无法归入线段的重复点，请核对路径")
     return reciprocal, points, path, segments, x, np.array(ticks), labels
+
+
+def _coordinate(point):
+    return "(" + ",".join(f"{v:.4g}" for v in point) + ")"
 
 
 def _fermi(folder, supplied):
@@ -127,15 +252,18 @@ def _read(folder, fermi):
             next(f)
         system = next(f).strip()
         ne, nk, nb = map(int, next(f).split())
-        if nk != len(points) or nb < 2:
-            raise ValueError("请核对能带数和 KPOINTS 点数")
+        if nk != len(points):
+            raise ValueError(f"KPOINTS 解析出 {len(segments)} 段、共 {len(points)} 个 k 点，"
+                             f"EIGENVAL 有 {nk} 个，请核对每段点数和计算目录")
+        if nb < 2:
+            raise ValueError("请核对能带数")
         raw = np.empty((nk, nb, 2 * channels))
         for i, point in enumerate(points):
             if next(f).strip():
                 raise ValueError("EIGENVAL 分隔行异常")
             row = np.array(next(f).split(), float)
-            if (row.shape != (4,) or (row[3] == 0) != path[i]
-                    or not np.allclose(row[:3], point[:3], atol=1e-7, rtol=0)):
+            if (row.shape != (4,) or not np.isfinite(row).all()
+                    or not np.allclose(row[:3], point[:3], atol=1e-7, rtol=1e-7)):
                 raise ValueError(f"第 {i+1} 个 k 点不匹配，请使用同次计算文件")
             block = np.array([next(f).split() for _ in range(nb)], float)
             if block.shape != (nb, 1 + 2 * channels) or not np.array_equal(block[:, 0], np.arange(1, nb+1)):
@@ -177,7 +305,7 @@ def _read(folder, fermi):
         direct = bool(np.any(np.all(abs(delta - np.rint(delta)) < 1e-8, axis=-1)))
         iv, ic, gap = vi[0], ci[0], c-v
         relative = energy - v
-    window = (-10, max(8, np.ceil(gap + 1))) if gap is not None else (-10, 8)
+    window = (-10, max(8, np.ceil(gap + max(1, gap*.35)))) if gap is not None else (-10, 8)
     if gap is None and ef is None:
         window = (np.floor(relative.min())-1, np.ceil(relative.max())+1)
     split = peaks = None

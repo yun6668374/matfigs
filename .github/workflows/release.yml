@@ -80,8 +80,8 @@ jobs:
           test "$(sha256sum *.zip | cut -d' ' -f1)" = "$DIGEST"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" *.zip *.zip.sha256 -R "$GITHUB_REPOSITORY" \
-            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增单通道、金属费米能级标注、英文回退、带隙窗口自适应与 doctor 自检。普通能带与全部能带均支持 PPT 和 paper。提交 $GITHUB_SHA。
-          已测 Ubuntu 24.04，无网无显示。运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4。需自备这些依赖，中文字体可选。仅支持显式等点数路径，未在实际超算测试。金属缺少费米能级时显示原始能量，详见包内 README。
+            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 Line-mode 端点和标签读取、POSCAR 目标体积、显式不等点数分段和段数诊断，改进宽窄带隙排版。保留普通与全部能带、PPT 和 paper、单通道、金属模式、英文回退与 doctor 自检。提交 $GITHUB_SHA。
+          已测 Ubuntu 24.04，无网无显示。运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4。需自备这些依赖，中文字体可选。需要与路径匹配的 EIGENVAL，自动网格不能替代能带路径。未在实际超算测试，详见包内 README。
           解压并查看帮助
           ~~~sh
           sha256sum -c matfigs-$GITHUB_REF_NAME-portable.zip.sha256
