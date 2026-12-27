@@ -4,7 +4,7 @@
 
 ## 从源码安装
 
-在含 pyproject.toml 的源码根目录中，使用 Python 3.12 或更高版本，建议先激活独立虚拟环境。
+本项目尚未发布到 PyPI，pip install matfigs 暂不可用；请从源码或离线 ZIP 安装。在含 pyproject.toml 的源码根目录中，使用 Python 3.12 或更高版本，建议先激活独立虚拟环境。
 
 ```sh
 python -m pip install .
@@ -150,7 +150,7 @@ python3 matfigs.py --help
 python3 matfigs.py band --help
 ```
 
-本地回归环境为 Windows 11、Python 3.14.8、NumPy 2.5.5、Matplotlib 3.11.2。云端 Linux 测试不代表特定超算已实测。
+本地回归环境为 Windows 11、Python 3.14.8、NumPy 2.5.5、Matplotlib 3.11.2。已在鸢算科技超算登录节点实测部署（无管理员权限，见文末部署实录），真实计算数据出图正常；其他超算环境未逐一实测。
 
 ## 普通能带
 
@@ -282,3 +282,6 @@ matfigs doctor
 ### 5. 更新版本
 
 新版 ZIP 下载（或上传）到同一目录解压，环境和字体不用重做，只改 `.bashrc` 别名里的版本号目录名，`source ~/.bashrc` 后 `matfigs doctor` 验证即可。
+
+
+本工具为独立开发的开源项目，与 VASP Software GmbH 无关；VASP 是其商标。本工具不包含 VASP 代码或赝势文件（POTCAR），仅读取用户自己的计算输出。
