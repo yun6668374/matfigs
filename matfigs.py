@@ -55,6 +55,7 @@ def main():
     dos = commands.add_parser("dos", help="总态密度或元素投影（states/eV）", allow_abbrev=False)
     projection = dos.add_mutually_exclusive_group()
     projection.add_argument("--pdos", action="store_true", help="按元素汇总位点和全部投影轨道")
+    projection.add_argument("--combined", action="store_true", help="组合总态与轨道分波态密度")
     projection.add_argument("--orbitals", action="store_true", help="按元素分面显示轨道投影和")
     dos.add_argument("--structure", type=Path, help="DOSCAR 的同次计算结构，默认 POSCAR 或 CONTCAR")
     dos.add_argument("--components", type=int, choices=(1, 2, 4), help="DOSCAR 每轨道分量数，4 只取电荷")
@@ -83,7 +84,10 @@ def main():
             from matfigs.dos import read_dos
             from matfigs.dos_plot import render_dos
             data = read_dos(source, args.threshold, args.fermi, pdos=args.pdos,
-                            orbitals=args.orbitals, structure=args.structure, components=args.components)
+                            orbitals=args.orbitals, combined=args.combined,
+                            structure=args.structure, components=args.components)
+            if args.combined and not data.orbitals and data.density is not None:
+                print("没有轨道分量，仅绘制" + ("总态和元素投影。" if data.projected else "总态。"))
             if data.projected:
                 print("元素投影和不等同于总 DOS。", data.projection_info)
                 if data.density is None:
@@ -104,7 +108,7 @@ def main():
                       f"DOS 带隙 {data.gap:.6f} eV，EF − VBM {data.fermi-data.zero:+.4f} eV")
             print("零点", data.reference or "原始能量", "EF 积分电子数",
                   data.counts if data.counts is not None else "不可用")
-            render_dos(data, args.output, style, args.window)
+            render_dos(data, args.output, style, args.window, combined=args.combined)
             print(f"{style} → {args.output}")
             return
         from matfigs.band import read_band

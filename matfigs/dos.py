@@ -139,7 +139,7 @@ def _car_projection(f, sites, grid, spins, header, mode):
     return curves, f"{width//components} 轨道 × {components} 分量"
 
 
-def _car(path, pdos, structure, mode):
+def _car(path, pdos, structure, mode, combined):
     with path.open(encoding="utf8", errors="replace") as f:
         first = f.readline().split()
         for _ in range(3):
@@ -157,6 +157,10 @@ def _car(path, pdos, structure, mode):
                 raise ValueError(f"DOSCAR 总量第 {i+1}/{n} 行有 {len(row)} 列，需一致的 3 或 5 列")
             rows.append(row)
         projection = None, (), ""
+        if combined and not structure and not mode:
+            start = f.tell()
+            pdos = any(line.strip() for line in f)
+            f.seek(start)
         if pdos and n >= 2:
             pos = Path(structure) if structure else path.with_name("POSCAR")
             if not structure and not pos.exists() and path.with_name("CONTCAR").exists():
@@ -309,7 +313,7 @@ class _Partial:
         return {el: self.curves[el] for el in self.sites}, self.sites, f"{names} × {self.components} 分量"
 
 
-def _xml(path, pdos, structure, mode):
+def _xml(path, pdos, structure, mode, combined):
     if structure or mode:
         raise ValueError("--structure 和 --components 仅用于 DOSCAR，XML 使用内置映射")
     atoms, types = [], []
@@ -382,6 +386,8 @@ def _xml(path, pdos, structure, mode):
         raise ValueError("XML 没有 calculation/dos，请指定含总 DOS 的文件")
     block, eig, partial = result
     raw = block.findtext("i[@name='efermi']", "").strip()
+    if combined and block.find("partial") is None:
+        pdos = False
     if pdos and block.find("total") is None:
         e, d, integrated = partial.grid, None, None
         projection = partial.finish(e, d)
@@ -440,17 +446,19 @@ def _edges(e, d, ef, eig, threshold):
     return None, rule + "，EF 有态或两侧证据不足"
 
 
-def read_dos(source, threshold=0., fermi=None, *, pdos=False, orbitals=False, structure=None, components=None):
+def read_dos(source, threshold=0., fermi=None, *, pdos=False, orbitals=False, structure=None,
+             components=None, combined=False):
+    orbitals = orbitals or combined
     pdos = pdos or orbitals
     if not pdos and (structure or components):
-        raise ValueError("--structure 和 --components 需同时指定 --pdos 或 --orbitals")
+        raise ValueError("--structure 和 --components 需同时指定 --pdos、--orbitals 或 --combined")
     path = Path(source)
     if path.is_dir():
         path = path / ("vasprun.xml" if (path/"vasprun.xml").is_file() else "DOSCAR")
     with path.open("rb") as f:
         xml = f.read(512).lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<")
     e, d, integrated, ef, title, method, eig, projection = (_xml if xml else _car)(
-        path, pdos, structure, components)
+        path, pdos, structure, components, combined)
     origin = "XML dos/efermi" if xml else "DOSCAR 第六行"
     if fermi is not None:
         ef, origin = fermi, "--fermi"
@@ -468,7 +476,9 @@ def read_dos(source, threshold=0., fermi=None, *, pdos=False, orbitals=False, st
     projected = None
     if curves:
         if orbitals and any("total" in group for group in curves.values()):
-            raise ValueError("partial 只有位点总量，请用 --pdos 或提供含轨道字段的投影")
+            if not combined:
+                raise ValueError("partial 只有位点总量，请用 --pdos 或提供含轨道字段的投影")
+            orbitals = False
         projected = {el: sum(group.values()) for el, group in curves.items()}
     return Dos(e, d, counts, ef, f"{path.name} ({origin})", title, method, edges, rule,
                projected, sites, info, curves if orbitals else None)

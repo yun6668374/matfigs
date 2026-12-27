@@ -1,6 +1,7 @@
 """Single-style total, element and orbital DOS plots."""
 from pathlib import Path
 import sys
+from dataclasses import replace
 
 import matplotlib as mpl
 from matplotlib.figure import Figure
@@ -28,7 +29,7 @@ def _limits(data, window):
     return x, lo, hi
 
 
-def _notes(fig, ax, d, cn, lo, hi):
+def _notes(fig, ax, d, cn, lo, hi, combined=False):
     title = d.title if cn or d.title.isascii() else ""
     if len(title) > 28:
         title = title[:27] + "…"
@@ -37,20 +38,25 @@ def _notes(fig, ax, d, cn, lo, hi):
         kind = " 元素分波态密度" if cn else " Element PDOS"
     if d.orbitals:
         kind = " 轨道分波态密度" if cn else " Orbital PDOS"
+    if combined:
+        kind = " 总态密度与分波态密度" if cn else " Total and projected DOS"
     h = fig.get_figheight() * 300
     fig.text(.5, 1-50/h, title + kind, size=16,
              va="center", ha="center", parse_math=False)
     sub = " · ".join(filter(None, [d.method, f"NEDOS = {len(d.energy)}"]))
     if len(sub) > 77:
         sub = sub[:54] + "… · NEDOS = " + str(len(d.energy))
-    fig.text(.5, 1-(150 if d.orbitals else 117)/h, sub, size=11, color="#666666",
+    fig.text(.5, 1-(150 if d.orbitals or combined else 117)/h, sub, size=11, color="#666666",
              va="center", ha="center", parse_math=False)
-    for panel in fig.axes if d.orbitals else [ax]:
-        _markers(panel, d, cn, lo, hi, .89 if d.orbitals else .933)
+    for panel in fig.axes if d.orbitals or combined else [ax]:
+        y = .89 if d.orbitals else .933
+        if combined:
+            y = 1 - 79/(panel.get_position().height*h)
+        _markers(panel, d, cn, lo, hi, y)
     first = ("原始能量" if cn else "Original energy") if d.fermi is None else f"$E_F$ = {d.fermi:.6g} eV"
     if d.edges:
         first = f"VBM = {d.zero:.4f} eV    ·    " + first + f"    ·    DOS $E_g$ ≈ {d.gap:.5g} eV"
-    _footer(fig, d, cn, lo, hi, first, h)
+    _footer(fig, d, cn, lo, hi, first, h, combined)
 
 
 def _markers(ax, d, cn, lo, hi, y):
@@ -88,9 +94,13 @@ def _markers(ax, d, cn, lo, hi, y):
                         ha="center", va="center", color="#8A6D00", size=10)
 
 
-def _footer(fig, d, cn, lo, hi, first, h):
+def _footer(fig, d, cn, lo, hi, first, h, combined):
     second = []
-    if d.orbitals:
+    if combined:
+        second.append("投影和不代表总态密度" if cn else "Projected sum is not total DOS")
+        if lo > d.energy[0]-d.zero or hi < d.energy[-1]-d.zero:
+            second.append("窗口外能级未显示" if cn else "Levels outside window omitted")
+    elif d.orbitals:
         second.append("按元素汇总已提供的轨道分量" if cn else "Sum of supplied components per element")
         if lo > d.energy[0]-d.zero or hi < d.energy[-1]-d.zero:
             second.append("窗口外能级未显示" if cn else "Levels outside window omitted")
@@ -128,7 +138,116 @@ def _elements(ax, x, curves, paper, cn):
                     ls=("-", "--", ":", "-.")[(i//24) % 4], label=label if not j else None)
 
 
-def _orbital_figure(d, paper, cn, x, lo, hi):
+PPT_COLORS = (("#7570B3", "#E6AB02", "#3788A6"), ("#66A61E", "#A6761D", "#D95F02"),
+              ("#E7298A", "#1B9E77", "#4564A2"))
+
+
+def _peak(x, values, lo, hi):
+    inside = values[(x >= lo) & (x <= hi)]
+    return max(abs(inside).max(initial=0),
+               max(abs(np.interp([lo, hi], x, col)).max() for col in values.T))
+
+
+def _combined_width(d):
+    keys = {k for group in d.orbitals.values() for k in group}
+    return max(85, 19+22*len(d.orbitals), 42+14*len(keys))
+
+
+def _combined(d, paper, cn, window):
+    x, lo, hi = _limits(d, window)
+    if paper:
+        widths = [max(85, 24+15*len(d.projected)), _combined_width(d)]
+        fig = Figure(figsize=(sum(widths)/25.4, 74/25.4))
+        left, right = fig.subfigures(1, 2, width_ratios=widths, wspace=0)
+        figure(replace(d, orbitals=None), True, False, (lo, hi), parent=left)
+        _orbital_figure(d, True, False, x, lo, hi, right)
+        for sub, label in ((left, "(c)"), (right, "(d)")):
+            sub.text(.02, .94, label, size=10, weight="bold")
+        if d.edges and lo <= 0 < d.gap <= hi:
+            left.text(.57, .865, f"$E_g$ ≈ {d.gap:.3g} eV", ha="center", size=8)
+            for ax in fig.axes:
+                marker = ax.axvline if ax is fig.axes[0] else ax.axhline
+                marker(d.gap, color="#795B00", ls=":", lw=.7, zorder=4)
+        return fig
+
+    site_only = not d.orbitals
+    ranked = []
+    groups_by_element = d.orbitals or {el: {"sum": v} for el, v in d.projected.items()}
+    for i, (el, group) in enumerate(groups_by_element.items()):
+        for key, values in group.items():
+            peak = _peak(x, values, lo, hi)
+            if peak:
+                ranked.append((peak, i, el, key, values))
+    ranked.sort(key=lambda row: -row[0])
+    cutoff = .1*ranked[0][0] if ranked else 0
+    major = [row for row in ranked if row[0] >= cutoff]
+    groups = [major[i:i+5] for i in range(0, len(major), 5)] or [[]]
+    height = 2578 + 1085*(len(groups)-1)
+    fig = Figure(figsize=(2815/300, height/300))
+    dual = d.channels == 2
+    signs = [1, -1] if dual else [1]
+    first = None
+    total_peak = _peak(x, d.density, lo, hi)
+    peaks = [total_peak] + [group[0][0] for group in groups if group]
+    margin = 182 if dual and min(peaks) >= 1 and max(peaks) < 90 else 275
+    for index, rows in enumerate([None, *groups]):
+        top = 321 if not index else 1305+(index-1)*1085
+        h = 958 if index else 857
+        ax = fig.add_axes([margin/2815, 1-(top+h)/height, (2784-margin)/2815, h/height], sharex=first)
+        first = first or ax
+        ax.set_xlim(lo, hi)
+        ax.grid(color="#E4E4E4", lw=.6)
+        ax.set_axisbelow(True)
+        ax.axhline(0, color="#222222", lw=.7)
+        if not index:
+            name = "总态密度" if cn else "Total DOS"
+            labels = ("自旋向上 ↑", "自旋向下 ↓") if cn else ("Spin up", "Spin down")
+            peak = total_peak
+            for spin, col in enumerate((d.density*signs).T):
+                color = ("#2166AC", "#B2182B")[spin]
+                ax.fill_between(x, col, color=color, alpha=.22)
+                ax.plot(x, col, color=color, lw=1.1, label=labels[spin] if dual else name)
+        else:
+            name = "分波态密度（主要轨道）" if cn else "PDOS (major orbitals)"
+            peak = rows[0][0] if rows else 0
+            if not rows:
+                ax.text(.2, .7, "Zero PDOS", transform=ax.transAxes, ha="center")
+            used = set()
+            for j, (_, i, el, key, values) in enumerate(rows):
+                color = (PPT_COLORS[i % 3]["spd".index(key[-1])] if key[-1] in "spd"
+                         else "#AB5100")
+                if color in used:
+                    color = mpl.colormaps["tab10"](j)
+                used.add(color)
+                for spin, col in enumerate((values*signs).T):
+                    ax.fill_between(x, col, color=color, alpha=.25)
+                    ax.plot(x, col, color=color, lw=1.1, label=None if spin else f"{el} {key}")
+        if index and site_only:
+            name = "主要元素投影和" if cn else "Major element projections"
+        panel = chr(97+index) if index < 26 else str(index+1)
+        ax.set_title(f"({panel}) {name}", loc="left", size=12, pad=4)
+        ylabel = ("分波态密度" if index else "态密度") if cn else ("PDOS" if index else "DOS")
+        ax.set_ylabel(ylabel + " (states/eV)", size=12, labelpad=2)
+        bound = (peak or 1)*(1.12 if index else 1.1)
+        lower = -bound if dual or ax.dataLim.ymin < 0 else 0
+        if not dual and d.fermi is not None:
+            bound *= 1.16
+        ax.set_ylim(lower, bound)
+        ax.tick_params(which="both", direction="in", top=True, right=True, labelsize=11,
+                       labelbottom=index == len(groups))
+        ax.yaxis.set_major_locator(MaxNLocator(7, steps=[1, 2, 5, 10]))
+        ax.yaxis.set_minor_locator(AutoMinorLocator(2))
+        if rows or not index:
+            ax.legend(loc="best", fontsize=10, framealpha=1, edgecolor="none")
+    ref = d.reference
+    ax.set_xlabel((r"$E-E_{\mathrm{" + ref + "}}$" if ref else "$E$") + " (eV)", size=13)
+    ax.xaxis.set_major_locator(MaxNLocator(10, steps=[1, 2, 5, 10]))
+    ax.xaxis.set_minor_locator(AutoMinorLocator(2))
+    _notes(fig, first, d, cn, lo, hi, combined=True)
+    return fig
+
+
+def _orbital_figure(d, paper, cn, x, lo, hi, parent=None):
     n = len(d.orbitals)
     height = 262 + 706*n + 156*(n-1) + 290
     ref = d.reference
@@ -139,12 +258,14 @@ def _orbital_figure(d, paper, cn, x, lo, hi):
     visible = (x >= lo) & (x <= hi)
     keys = list(dict.fromkeys(k for group in d.orbitals.values() for k, v in group.items() if v.any()))
     width = max(60, 19+22*n, 20+12*len(keys))
+    if parent is not None:
+        width = _combined_width(d)
     size = (width/25.4, 74/25.4) if paper else (3166/300, height/300)
-    fig = Figure(figsize=size)
+    fig = parent if parent is not None else Figure(figsize=size)
     colors = dict(zip("spdfgh", ["#FF0080", "#00A000", "#0000FF", "#AB5100", "#803CAA", "#00888A"]))
-    palette = (("#7570B3", "#E6AB02", "#3788A6"), ("#66A61E", "#A6761D", "#D95F02"),
-               ("#E7298A", "#1B9E77", "#4564A2"))
+    palette = PPT_COLORS
     legend = {}
+    sum_label = "Projected sum" if parent is not None else "Sum"
     first = None
     for i, (el, group) in enumerate(d.orbitals.items()):
         if paper:
@@ -172,7 +293,7 @@ def _orbital_figure(d, paper, cn, x, lo, hi):
         first = first or ax
         curves = {k: v*signs for k, v in group.items() if v.any()}
         if paper:
-            curves = {"Sum": d.projected[el]*signs, **curves}
+            curves = {sum_label: d.projected[el]*signs, **curves}
         peak = 0
         low = 0
         for k, values in curves.items():
@@ -194,7 +315,7 @@ def _orbital_figure(d, paper, cn, x, lo, hi):
             ax.set_ylim(*limits)
             ax.axhline(0, color="#222222", lw=.7)
         for k, values in curves.items():
-            if k == "Sum":
+            if k == sum_label:
                 for col in values.T:
                     ax.fill_betweenx(x, col, color="#BDBDBD")
                 legend[k] = mpl.patches.Patch(color="#BDBDBD", label=k)
@@ -239,12 +360,20 @@ def _orbital_figure(d, paper, cn, x, lo, hi):
     return fig
 
 
-def figure(data, paper, cn, window=None):
-    x, lo, hi = _limits(data, window)
+def figure(data, paper, cn, window=None, *, combined=False, parent=None):
+    if combined and data.density is not None and data.projected and (data.orbitals or not paper):
+        return _combined(data, paper, cn, window)
+    if parent is None:
+        x, lo, hi = _limits(data, window)
+    else:
+        x = data.energy - data.zero
+        lo, hi = window
     if data.orbitals:
         return _orbital_figure(data, paper, cn, x, lo, hi)
-    fig = Figure(figsize=(85/25.4, 65/25.4) if paper else (2776/300, 1740/300))
+    fig = parent if parent is not None else Figure(figsize=(85/25.4, 65/25.4) if paper else (2776/300, 1740/300))
     ax = fig.add_axes([.176, .19, .788, .765] if paper else [182/2776, 331/1740, 2563/2776, 1179/1740])
+    if parent is not None:
+        ax.set_position([.18, .17, .78, .67])
     ax.set_xlim(lo, hi)
     dual = data.channels == 2
     visible = (x >= lo) & (x <= hi)
@@ -289,7 +418,9 @@ def figure(data, paper, cn, window=None):
         right = visible & (x >= hi-.21*(hi-lo))
         crowded = paper and (y[right].max(initial=0) > peak*(1-.14*len(handles))
                              or (data.reference and hi-.21*(hi-lo) < 0 < hi))
-        if len(handles) > 6 or crowded:
+        if parent is not None:
+            fig.legend(loc="upper center", ncol=len(handles), columnspacing=.8, **options)
+        elif len(handles) > 6 or crowded:
             cols = 4 if paper else 8
             extra = .23*((len(handles)+cols-1)//cols)
             h = fig.get_figheight()
@@ -322,7 +453,7 @@ def figure(data, paper, cn, window=None):
     return fig
 
 
-def render_dos(data, output, style, window=None):
+def render_dos(data, output, style, window=None, *, combined=False):
     path = Path(output)
     fmt = path.suffix[1:].lower()
     if fmt not in ("png", "pdf"):
@@ -334,6 +465,6 @@ def render_dos(data, output, style, window=None):
     with mpl.rc_context({"font.family": (serif or "DejaVu Serif") if paper else (cjk or "DejaVu Sans"),
                          "mathtext.fontset": "stix" if paper else "dejavusans", "pdf.fonttype": 42,
                          "path.simplify": False, "text.parse_math": True}):
-        fig = figure(data, paper, bool(cjk and not paper), window)
+        fig = figure(data, paper, bool(cjk and not paper), window, combined=combined)
         with path.open("xb") as stream:
             fig.savefig(stream, format=fmt, dpi=300)

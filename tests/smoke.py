@@ -83,6 +83,11 @@ def check(root, launcher):
     assert "C 位点 1" in run("dos", source, "--orbitals", "-o", "orb.png")
     run("dos", source, "--orbitals", "--style", "paper", "-o", "orb.pdf")
     run("dos", source, "--orbitals", "--pdos", "-o", "bad.png", ok=False)
+    assert "C 位点 1" in run("dos", source, "--combined", "-o", "combined.png")
+    run("dos", source, "--combined", "--style", "ppt", "-o", "combined-ppt.png")
+    assert (root / "combined.png").read_bytes() == (root / "combined-ppt.png").read_bytes()
+    run("dos", source, "--combined", "--style", "paper", "-o", "combined.pdf")
+    run("dos", source, "--combined", "--orbitals", "-o", "bad.png", ok=False)
     print("Smoke tests passed")
 
 

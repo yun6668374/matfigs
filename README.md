@@ -1,5 +1,19 @@
 # matfigs
 
+## 总态与分波组合
+
+~~~sh
+python matfigs.py dos ./dos/vasprun.xml --combined --style ppt -o combined.png
+python matfigs.py dos ./dos/vasprun.xml --combined --style paper -o combined.pdf
+python matfigs.py dos ./dos/DOSCAR --combined --structure ./dos/POSCAR -o combined-car.png
+~~~
+
+每次只输出一种风格，默认 PPT。所有面板共用同一步的能量零点、窗口和带边。总态取自总 DOS 列，投影按计算胞内同元素所有位点求和，二者均为 states/eV。投影和不要求等于总态，不补差值。磁化分量、结构来源、能量窗口和估隙规则见下文。
+
+- PPT 上图显示总态，下方按窗口内各元素轨道的最大绝对峰值排序，保留达到最强投影峰 10% 的轨道，每五条一组，共享能量横轴。此筛选仅用于展示，查看弱分量可用 --orbitals。
+- paper 左图 (c) 灰色 Total 为总态，彩线为各元素投影和。右图 (d) 每个元素独立缩放，灰色 Projected sum 对应左图同元素彩线，彩线为非零轨道。两图能量轴方向不同，黑虚线标能量参考，有带隙且双边在窗口内时棕色点线标 CBM。双通道向下自旋显示为负。
+- 缺投影块时只画总态。XML 只有位点总投影时按元素展示，缺总态时仅画可用投影。网格冲突或投影截断会报错。--combined、--pdos 和 --orbitals 互斥。
+
 ## 轨道分波态密度
 
 ~~~sh
@@ -57,12 +71,12 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 
 ## 离线运行
 
-从 [v0.7.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.7.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
+从 [v0.8.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.8.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
 
 ```sh
-sha256sum -c matfigs-v0.7.0-portable.zip.sha256
-unzip matfigs-v0.7.0-portable.zip
-cd matfigs-v0.7.0-portable
+sha256sum -c matfigs-v0.8.0-portable.zip.sha256
+unzip matfigs-v0.8.0-portable.zip
+cd matfigs-v0.8.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

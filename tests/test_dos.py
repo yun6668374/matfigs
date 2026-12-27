@@ -73,6 +73,8 @@ class DosTests(unittest.TestCase):
             return read_dos(self.file, orbitals=True)
 
         d = sample("4f energy p_z px x2-y2 tot")
+        self.assertEqual(len(figure(read_dos(self.file, combined=True), True, False,
+                                    combined=True).axes), 1)
         g = d.orbitals["Ce"]
         self.assertEqual(list(g), ["p", "d", "4f"])
         self.assertEqual(g["p"].ravel().tolist(), [5, 3])
@@ -84,6 +86,33 @@ class DosTests(unittest.TestCase):
         for bad in ("p px", "py p_y", "d dxz", "spin s", "3d dxy"):
             with self.assertRaises(ValueError):
                 sample("4f energy "+bad+" s tot")
+
+    def test_combined(self):
+        total = read_dos(self.file, combined=True)
+        self.assertIsNone(total.projected)
+        self.assertEqual(len(figure(total, False, False, combined=True).axes), 1)
+        (self.root / "POSCAR").write_text("test\n1\na\nb\nc\nNa Cl Na\n1 1 1\n")
+        head = "3 3 1 0\na\nb\nc\nsalt\n1 -1 3 0 1\n"
+        part = "1 -1 3 0 1\n-1 1 2 3\n0 0 0 0\n1 2 1 3\n"
+        self.file.write_text(head+"-1 25 0\n0 0 1\n1 20 2\n"+part*3)
+        d = read_dos(self.file, combined=True)
+        self.assertEqual(d.gap, 2)
+        self.assertEqual(d.projected["Na"][0, 0], 12)
+        ppt = figure(d, False, False, combined=True)
+        self.assertEqual(len(ppt.axes), 3)
+        a, b, c = ppt.axes
+        self.assertTrue(a.get_shared_x_axes().joined(a, c))
+        self.assertEqual(a.get_ylim()[0], 0)
+        self.assertEqual(a.get_legend_handles_labels()[0][0].get_ydata()[0], 25)
+        self.assertEqual(b.get_legend_handles_labels()[1][0], "Na d")
+        paper = figure(d, True, False, combined=True)
+        a, b, c = paper.axes
+        self.assertTrue(b.get_shared_y_axes().joined(b, c))
+        self.assertEqual(a.get_xlim(), b.get_ylim())
+        self.assertEqual(a.get_xlim(), (0, 2))
+        self.assertEqual(a.get_legend_handles_labels()[0][0].get_ydata()[0], 12)
+        self.assertEqual(b.lines[-1].get_ydata()[0], 2)
+        self.assertEqual(d.density[0, 0], 25)
 
     def test_car_components(self):
         pos = self.root / "POSCAR"

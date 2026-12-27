@@ -80,7 +80,7 @@ jobs:
           test "$(sha256sum *.zip | cut -d' ' -f1)" = "$DIGEST"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" *.zip *.zip.sha256 -R "$GITHUB_REPOSITORY" \
-            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 dos --orbitals，按元素分面绘制已提供的轨道投影。PPT 纵排，paper 横排共享能量轴，灰色 Sum 表示该元素的投影和。读取 vasprun.xml 或带投影的标准 DOSCAR，后者需同次带元素名结构。支持单通道、共线双自旋与非共线电荷。累计包含元素分波态密度、总态密度、普通与全部能带、PPT 和 paper、英文回退与 doctor 自检。提交 $GITHUB_SHA。
+            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 dos --combined，组合总态和分波态密度。PPT 共享能量横轴，展示窗口内峰值达到最强轨道峰值 10% 的主要轨道。paper 并排展示总态、元素与轨道，灰色 Total 与各元素 Projected sum 分开标注。读取 vasprun.xml 或带投影的标准 DOSCAR，后者需同次带元素名结构。支持单通道、共线双自旋与非共线电荷。累计包含轨道和元素分波态密度、总态密度、普通与全部能带、PPT 和 paper、英文回退与 doctor 自检。提交 $GITHUB_SHA。
           已测 Ubuntu 24.04，无网无显示。运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4。需自备这些依赖，中文字体可选。绘制能带需要与路径匹配的 EIGENVAL，自动网格不能替代能带路径。未在实际超算测试，详见包内 README。
           解压并查看帮助
           ~~~sh
@@ -93,6 +93,8 @@ jobs:
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py dos ./dos --style ppt -o total.png
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py dos ./dos --pdos --style paper -o elements.pdf
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py dos ./dos --orbitals --style paper -o orbitals.pdf
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py dos ./dos --combined --style ppt -o combined.png
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py dos ./dos --combined --style paper -o combined.pdf
           ~~~
           SHA-256 $DIGEST"
   verify:
@@ -125,5 +127,6 @@ jobs:
           python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--threshold'
           python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--pdos'
           python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--orbitals'
+          python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--combined'
           test "v$(python3 "${archive%.zip}/matfigs.py" --version)" = "$GITHUB_REF_NAME"
           echo "Verified SHA-256 $actual" | tee -a "$GITHUB_STEP_SUMMARY"
