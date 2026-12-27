@@ -80,6 +80,9 @@ def check(root, launcher):
         stream.write("3 -1 3 0 1\n-1 1 0 0\n0 0 0 0\n3 0 0 1\n")
     assert "C 位点 1" in run("dos", source, "--pdos", "-o", "pdos.png")
     run("dos", source, "--pdos", "--style", "paper", "-o", "pdos.pdf")
+    assert "C 位点 1" in run("dos", source, "--orbitals", "-o", "orb.png")
+    run("dos", source, "--orbitals", "--style", "paper", "-o", "orb.pdf")
+    run("dos", source, "--orbitals", "--pdos", "-o", "bad.png", ok=False)
     print("Smoke tests passed")
 
 

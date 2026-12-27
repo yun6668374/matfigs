@@ -1,5 +1,19 @@
 # matfigs
 
+## 轨道分波态密度
+
+~~~sh
+python matfigs.py dos ./dos/vasprun.xml --orbitals --style ppt -o orbitals.png
+python matfigs.py dos ./dos/vasprun.xml --orbitals --style paper -o orbitals.pdf
+python matfigs.py dos ./dos/DOSCAR --orbitals --structure ./dos/POSCAR -o orbitals-car.png
+~~~
+
+每个面板对应一种元素。按计算胞累加同元素各位点的同类轨道，单位 states/eV。PPT 纵排共享横轴，paper 横排共享纵向能量轴，各面板独立缩放。灰色 Sum 是该元素所列轨道之和。自旋、能量参考和输入选择沿用下方元素投影规则。省略风格只出 PPT。
+
+XML 按 partial 字段归组，例如 py、pz、px 归入 p，x2-y2 归入 d。只有部分分量时，图例表示实际提供的分量之和，具体字段见终端。仅保留字段明确给出的主量子数。全网格为零的轨道会提示并略去曲线。只有位点总量请用 --pdos。总量与分量重复、字段无法确认时请检查投影定义。
+
+无字段名的 DOSCAR 按 [VASP 列序](https://vasp.at/wiki/DOSCAR) 读取，每轨道的自旋或磁化分量相邻。默认 1–4 个轨道按 s、p、d、f 顺序的分组列，9 或 16 个按 1、3、5、7 个磁量子数分列逐组相加。非标准列序请使用带字段名的 XML。
+
 ## 元素分波态密度
 
 ~~~sh
@@ -43,12 +57,12 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 
 ## 离线运行
 
-从 [v0.6.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.6.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
+从 [v0.7.0 发行页](https://github.com/yun6668374/matfigs/releases/tag/v0.7.0) 获取 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。
 
 ```sh
-sha256sum -c matfigs-v0.6.0-portable.zip.sha256
-unzip matfigs-v0.6.0-portable.zip
-cd matfigs-v0.6.0-portable
+sha256sum -c matfigs-v0.7.0-portable.zip.sha256
+unzip matfigs-v0.7.0-portable.zip
+cd matfigs-v0.7.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

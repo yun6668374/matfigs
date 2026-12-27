@@ -21,6 +21,7 @@ class Dos:
     projected: dict | None = None  # element -> (energy, spin), site and orbital sum
     sites: tuple = ()
     projection_info: str = ""
+    orbitals: dict | None = None  # element -> shell -> (energy, spin)
 
     @property
     def channels(self):
@@ -65,6 +66,43 @@ def _check_grid(a, grid, index, ion):
         raise ValueError(f"位点 {ion} 数值无效或网格与总 DOS 的 {len(grid)} 点不一致")
 
 
+def _shells(fields):
+    """Map supplied columns to shells, excluding redundant totals."""
+    groups, seen = {}, set()
+    for i, raw in enumerate(fields):
+        if raw in ("energy", "tot", "total", "integrated", "dos"):
+            continue
+        name = re.sub(r"[\s_^{}()]", "", raw).replace("²", "2").replace("−", "-")
+        match = re.fullmatch(r"(\d*)(.*)", name)
+        number, label = match.groups()
+        if label in ("x2-y2", "x2", "z2", "xy", "yz", "xz"):
+            label = "d" + label
+        label = {"dx2": "dx2-y2", "dz2-r2": "dz2", "d3z2-r2": "dz2",
+                 "dzx": "dxz"}.get(label, label)
+        if not re.fullmatch(r"s|p[xyz]?|d(?:xy|yz|xz|z2|x2-y2)?|[fgh][xyzr0-9+-]*", label):
+            raise ValueError(f"XML 字段 {raw} 无法确认轨道，请核对 partial")
+        key = number + label[0]
+        if number + label in seen or any(k[-1] == key[-1] and bool(k[:-1]) != bool(number)
+                                         for k in groups):
+            raise ValueError(f"XML 轨道重复或主量子数范围重叠 {fields}")
+        if key in groups and (key in seen or label == label[0]):
+            raise ValueError(f"XML 同时含 {key} 和分轨道，无法确认求和范围")
+        seen.add(number + label)
+        groups.setdefault(key, []).append(i)
+    if not groups:
+        totals = [i for i, name in enumerate(fields) if name in ("total", "tot", "dos")]
+        if len(totals) != 1:
+            raise ValueError("XML partial 缺明确轨道或位点总投影")
+        return {"total": totals}
+    return dict(sorted(groups.items(), key=lambda item: ("spdfgh".index(item[0][-1]), item[0])))
+
+
+def _accumulate(curves, el, groups, values):
+    target = curves.setdefault(el, {})
+    for key, cols in groups.items():
+        target[key] = target.get(key, 0) + values[:, cols, :].sum(axis=1)
+
+
 def _car_projection(f, sites, grid, spins, header, mode):
     curves = {}
     width = None
@@ -88,8 +126,14 @@ def _car_projection(f, sites, grid, spins, header, mode):
         if (components not in (spins, 4) or (components == 4 and spins != 1)
                 or n not in (components*i for i in (1, 2, 3, 4, 9, 16))):
             raise ValueError(f"位点 {ion} 的 {n} 列投影无法匹配 {spins} 个总量通道，请使用 XML")
-        values = a[:, 1:].reshape(len(grid), -1, components)[:, :, :spins].sum(axis=1)
-        curves[el] = curves.get(el, 0) + values
+        values = a[:, 1:].reshape(len(grid), -1, components)[:, :, :spins]
+        count = values.shape[1]
+        if count <= 4:
+            groups = {key: [i] for i, key in enumerate("spdf"[:count])}
+        else:
+            groups = {key: list(range(i*i, (i+1)**2)) for i, key in enumerate("spdf")
+                      if i*i < count}
+        _accumulate(curves, el, groups, values)
     if any(line.strip() for line in f):
         raise ValueError("DOSCAR 有多余投影块，请核对结构和位点数")
     return curves, f"{width//components} 轨道 × {components} 分量"
@@ -225,19 +269,7 @@ class _Partial:
             if self.fields.count("energy") != 1 or len(set(self.fields)) != len(self.fields):
                 raise ValueError(f"XML 投影字段缺 energy 或重复 {self.fields}")
             self.energy = self.fields.index("energy")
-            self.cols = [i for i, name in enumerate(self.fields)
-                         if name not in ("energy", "tot", "total", "integrated", "dos")]
-            for i in self.cols:
-                name = self.fields[i]
-                if not re.match(r"^\d*[spdfgh]", name) and name not in ("x2-y2", "x2", "z2", "xy", "yz", "xz"):
-                    raise ValueError(f"XML 位点字段 {name} 无法确认为轨道，请核对 partial")
-            for shell in ("p", "d", "f"):
-                if shell in self.fields and any(s.startswith(shell) and s != shell for s in self.fields):
-                    raise ValueError(f"XML 同时含 {shell} 和分轨道，无法确认求和范围")
-            if not self.cols:
-                self.cols = [i for i, name in enumerate(self.fields) if name in ("total", "tot", "dos")]
-            if not self.cols:
-                raise ValueError("XML partial 缺轨道或位点总投影")
+            self.groups = _shells(self.fields)
         ion = _index(node, "ion", len(self.seen)+1)
         if ion in self.seen or not 1 <= ion <= len(self.sites):
             raise ValueError(f"XML 位点 {ion} 重复或超出 1–{len(self.sites)}")
@@ -259,8 +291,8 @@ class _Partial:
                 self.grid = a[:, self.energy]
             _check_grid(a, self.grid, self.energy, ion)
             if n != 4 or i == 1:
-                channels.append(a[:, self.cols].sum(axis=1))
-        self.curves[el] = self.curves.get(el, 0) + np.column_stack(channels)
+                channels.append(a)
+        _accumulate(self.curves, el, self.groups, np.stack(channels, axis=2))
 
     def finish(self, e, d):
         if self.error:
@@ -272,7 +304,8 @@ class _Partial:
         if d is not None and (not np.array_equal(e, self.grid)
                               or (2 if self.components == 2 else 1) != d.shape[1]):
             raise ValueError("XML 投影与总 DOS 的网格或自旋通道不符")
-        names = ", ".join(self.fields[i] for i in self.cols)
+        names = ", ".join(key + "=" + "+".join(self.fields[i] for i in cols)
+                          for key, cols in self.groups.items())
         return {el: self.curves[el] for el in self.sites}, self.sites, f"{names} × {self.components} 分量"
 
 
@@ -407,9 +440,10 @@ def _edges(e, d, ef, eig, threshold):
     return None, rule + "，EF 有态或两侧证据不足"
 
 
-def read_dos(source, threshold=0., fermi=None, *, pdos=False, structure=None, components=None):
+def read_dos(source, threshold=0., fermi=None, *, pdos=False, orbitals=False, structure=None, components=None):
+    pdos = pdos or orbitals
     if not pdos and (structure or components):
-        raise ValueError("--structure 和 --components 需同时指定 --pdos")
+        raise ValueError("--structure 和 --components 需同时指定 --pdos 或 --orbitals")
     path = Path(source)
     if path.is_dir():
         path = path / ("vasprun.xml" if (path/"vasprun.xml").is_file() else "DOSCAR")
@@ -430,4 +464,11 @@ def read_dos(source, threshold=0., fermi=None, *, pdos=False, structure=None, co
         counts = np.array([np.interp(ef, e, col) for col in integrated.T])
     edges, rule = _edges(e, d, ef, eig, threshold)
     title = re.sub(r"\s+TDOS(?: and PDOS)?$", "", title, flags=re.I)
-    return Dos(e, d, counts, ef, f"{path.name} ({origin})", title, method, edges, rule, *projection)
+    curves, sites, info = projection
+    projected = None
+    if curves:
+        if orbitals and any("total" in group for group in curves.values()):
+            raise ValueError("partial 只有位点总量，请用 --pdos 或提供含轨道字段的投影")
+        projected = {el: sum(group.values()) for el, group in curves.items()}
+    return Dos(e, d, counts, ef, f"{path.name} ({origin})", title, method, edges, rule,
+               projected, sites, info, curves if orbitals else None)

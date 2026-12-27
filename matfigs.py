@@ -53,7 +53,9 @@ def main():
     band.add_argument("--style", action="append", choices=("ppt", "paper"), help="只选一次，默认 ppt")
     band.add_argument("-o", "--output", required=True, type=Path, help="新文件路径（PNG 或 PDF）")
     dos = commands.add_parser("dos", help="总态密度或元素投影（states/eV）", allow_abbrev=False)
-    dos.add_argument("--pdos", action="store_true", help="按元素汇总位点和全部投影轨道")
+    projection = dos.add_mutually_exclusive_group()
+    projection.add_argument("--pdos", action="store_true", help="按元素汇总位点和全部投影轨道")
+    projection.add_argument("--orbitals", action="store_true", help="按元素分面显示轨道投影和")
     dos.add_argument("--structure", type=Path, help="DOSCAR 的同次计算结构，默认 POSCAR 或 CONTCAR")
     dos.add_argument("--components", type=int, choices=(1, 2, 4), help="DOSCAR 每轨道分量数，4 只取电荷")
     dos.add_argument("source", type=Path, help="DOSCAR、vasprun.xml 或目录（优先 XML）")
@@ -81,7 +83,7 @@ def main():
             from matfigs.dos import read_dos
             from matfigs.dos_plot import render_dos
             data = read_dos(source, args.threshold, args.fermi, pdos=args.pdos,
-                            structure=args.structure, components=args.components)
+                            orbitals=args.orbitals, structure=args.structure, components=args.components)
             if data.projected:
                 print("元素投影和不等同于总 DOS。", data.projection_info)
                 if data.density is None:
@@ -90,6 +92,10 @@ def main():
                     print("非共线投影仅使用电荷，排除三个磁化分量。")
                 for el in data.projected:
                     print(el, "位点", ", ".join(str(i) for i, s in enumerate(data.sites, 1) if s == el))
+                    if data.orbitals:
+                        print("  已提供分量之和，未标明的主量子数省略：",
+                              ", ".join(k if v.any() else k+"（全零，省略）"
+                                        for k, v in data.orbitals[el].items()))
             print(data.source, len(data.energy), "点", data.channels, "通道", data.criterion)
             if data.fermi is not None:
                 print(f"EF {data.fermi:.8f} eV")

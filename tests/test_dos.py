@@ -61,6 +61,30 @@ class DosTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "partial"):
                 read_dos(self.file, pdos=True)
 
+    def test_orbital_fields(self):
+        def sample(fields):
+            tags = "".join(f"<field>{k}</field>" for k in fields.split())
+            self.file.write_text(
+                '<modeling><atominfo><array name="atoms"><field>element</field>'
+                '<set><rc><c>Ce</c></rc></set></array></atominfo><calculation><dos>'
+                f'<partial><array>{tags}<set><set><set>'
+                '<r>5 -2 3 2 9 99</r><r>7 1 2 1 8 99</r>'
+                '</set></set></set></array></partial></dos></calculation></modeling>')
+            return read_dos(self.file, orbitals=True)
+
+        d = sample("4f energy p_z px x2-y2 tot")
+        g = d.orbitals["Ce"]
+        self.assertEqual(list(g), ["p", "d", "4f"])
+        self.assertEqual(g["p"].ravel().tolist(), [5, 3])
+        self.assertEqual(d.projected["Ce"].ravel().tolist(), [19, 18])
+        self.assertEqual(d.reference, "")
+        for paper in (False, True):
+            ax = figure(d, paper, False).axes[0]
+            self.assertEqual(ax.get_xlim() if paper else ax.get_ylim(), (0, (19 if paper else 9)*1.12))
+        for bad in ("p px", "py p_y", "d dxz", "spin s", "3d dxy"):
+            with self.assertRaises(ValueError):
+                sample("4f energy "+bad+" s tot")
+
     def test_car_components(self):
         pos = self.root / "POSCAR"
         pos.write_text("test\n1\na\nb\nc\nNa Cl Na\n1 1 1\n")
@@ -72,6 +96,16 @@ class DosTests(unittest.TestCase):
                                  + ("1 -1 2 0 1\n" + rows.format(values, values))*3)
 
         sample("1 10 2 20 3 30", True)
+        orbital = read_dos(self.root, orbitals=True)
+        self.assertEqual(orbital.orbitals["Na"]["p"][0].tolist(), [4, 40])
+        for paper in (False, True):
+            axes = figure(orbital, paper, False).axes
+            self.assertEqual(len(axes), 2)
+            self.assertTrue((axes[0].get_shared_y_axes() if paper else
+                             axes[0].get_shared_x_axes()).joined(*axes))
+            line = next(line for line in axes[0].lines if line.get_label() in ("p", "Na p"))
+            down = axes[0].lines[list(axes[0].lines).index(line)+1]
+            self.assertEqual((down.get_xdata() if paper else down.get_ydata())[0], -40)
         d = read_dos(self.root, pdos=True)
         self.assertEqual(d.projected["Na"][0].tolist(), [12, 120])
         self.assertEqual(d.projected["Cl"][0].tolist(), [6, 60])
@@ -82,9 +116,12 @@ class DosTests(unittest.TestCase):
             self.assertEqual(len(ax.collections), 2 if paper else 4)
         self.assertEqual(d.density[0].tolist(), [50, 60])
         sample("1 -5 4 2 2 9 8 7 3 8 -9 6")
+        self.assertEqual(read_dos(self.file, orbitals=True).orbitals["Cl"]["d"][0].tolist(), [3])
         d = read_dos(self.file, pdos=True)
         self.assertEqual(d.projected["Na"].tolist(), [[12], [12]])
         sample("1 2 3 4 " * 4)
+        self.assertEqual(read_dos(self.file, orbitals=True, components=1).orbitals["Cl"]["p"][0, 0], 9)
+        self.assertEqual(read_dos(self.file, orbitals=True, components=4).orbitals["Cl"]["f"][0, 0], 1)
         with self.assertRaisesRegex(ValueError, "components"):
             read_dos(self.file, pdos=True)
         for mode, result in [(1, 40), (4, 4)]:
@@ -101,6 +138,8 @@ class DosTests(unittest.TestCase):
         self.file.write_text("12 12 1 0\na\nb\nc\nX\n"+block*13)
         d = read_dos(self.root, pdos=True)
         for style in ("ppt", "paper"):
+            orbital = read_dos(self.root, orbitals=True)
+            self.assertEqual(len(figure(orbital, style == "paper", False).axes), 12)
             render_dos(d, self.root / (style+".png"), style)
             fig = figure(d, style == "paper", False)
             self.assertEqual([t.get_text() for t in fig.legends[0].texts][-12:], labels.split())
