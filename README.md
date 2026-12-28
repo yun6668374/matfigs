@@ -22,7 +22,7 @@ pip 需要能取得构建依赖 setuptools 和运行依赖 NumPy、Matplotlib。
 |`dos --pdos`、`--orbitals`、`--combined`|元素、轨道、总态与分波组合|投影需位点映射和相应分量。四分量投影仅取电荷|
 |`combo`|普通能带与总 DOS|核对结构与通道，还需可比的能量参考|
 |`conv`|电子或离子能量变化|OSZICAR，不能据此判定力收敛|
-|`mag`|磁构型相对能量|多目录末步 E₀ 和组成，按最简化学式归一化|
+|`mag`|磁构型相对能量、局域磁矩|末步 E₀ 按最简化学式归一化，局域投影按原子编号展示|
 |`optics`|光吸收谱、反射谱|含动态介电函数的 vasprun.xml 或 OUTCAR|
 
 用 `matfigs dos --help` 等查看选项。示例中的目录和文件名请换为自己的输入。未指定输入文件时，各命令按下文约定在目录中查找。读取失败时检查文件是否完整，输出重名时换一个文件名。
@@ -40,6 +40,20 @@ python matfigs.py mag --case stripe=./run1 --case spiral=./run2 --reference stri
 每个目录按 OUTCAR、vasprun.xml、OSZICAR 的顺序选首个存在的文件，支持 .gz。分别读末步 energy(sigma→0)、XML 能量和 E0。XML 有完整末次电子步时用离子自由能加该步 E₀ 与自由能之差。OSZICAR 舍入可能影响近简并排序。首选结果损坏时请核对同次输出。需能从结果或配套 POSCAR、CONTCAR、势标题确定元素及原子数。每个元素限一类，按各元素计数的最大公约数 Z 归一化，单质按原子计。ΔE = 1000 × (E₀/Z − E₀,ref/Zref)，单位 meV/f.u.。默认取归一化后最低项为零，并列时首项作参考。`--reference` 使用显示标签，可产生负值。
 
 请保留同次 INCAR、KPOINTS 等记录。组成、已知泛函、U、赝势标题、截断能、每式电子数、SOC 等关键设置冲突或发现未收敛时停止。缺少可选信息时报告缺项，仍能绘图。请人工确认未记录的设置、不同超胞的采样密度、结构约束和收敛精度。标题一致不能证明势文件逐字节一致。标签表示指定构型。共线 OUTCAR 可按初始非零 MAGMOM 位点核对末步投影符号，不自动判定磁序。缺投影、非共线或 SOC 时不据单轴判断磁序。
+
+## 局域磁矩
+
+```sh
+python matfigs.py mag ./mag --plots moments --check
+python matfigs.py mag ./mag --plots moments --elements Ni,O --style ppt -o sites.png
+python matfigs.py mag --case spiral=./run1 --plots moments --sites 3-5,1 --component z --style paper -o spin.pdf
+```
+
+构型发现与上节相同。需要同次 OUTCAR 或 OUTCAR.gz 的末步逐离子 magnetization 表、元素与计数（可由配套结构补充）。按 ion 编号取 tot 列，单位 μB，不要求能量。默认所有位点和分量。`--elements` 按原子顺序筛选，或用 `--sites` 指定从 1 起的全局编号及顺序。多位点分行。红色上箭头为正，蓝色下箭头为负，零值无箭头。小于 0.0005 的非零值保留有效数字。
+
+共线计算的 (x) 表示相对自旋方向。非共线或 SOC 读取完整 x、y、z，按 [SAXIS 自旋基底](https://www.vasp.at/wiki/index.php/SAXIS) 分行，可用 `--component` 单选。箭头表示分量符号，不代表实空间矢量。投影取决于 LORBIT 和投影区域，不含轨道磁矩，不用总磁矩或初始 MAGMOM 填补。请先用 `--check` 核对来源、数值、收敛、初始方向和投影设置。
+
+跨构型要求相同的原子编号与元素序列。程序检查已知方法、投影方式、势和方向基底冲突，并用 POSCAR Direct 坐标检查明显换序。缺坐标或坐标改变时须人工复核对应关系。不会自动匹配重排、旋转或不同超胞。请核实缺失的计算设置、球半径与采样。
 
 ## 光吸收谱
 
@@ -188,9 +202,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.15.0-portable.zip.sha256
-unzip matfigs-v0.15.0-portable.zip
-cd matfigs-v0.15.0-portable
+sha256sum -c matfigs-v0.16.0-portable.zip.sha256
+unzip matfigs-v0.16.0-portable.zip
+cd matfigs-v0.16.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

@@ -154,6 +154,17 @@ def check(root, launcher):
     run(*mag, "--style", "paper", "-o", "mag.pdf")
     assert (root / "mag.pdf").read_bytes().startswith(b"%PDF")
     run(*mag, "--reference", "missing", "-o", "bad.png", ok=False)
+    moments = [*mag, "--plots", "moments"]
+    run(*moments, "--check", ok=False)
+    for name, val in (("FM", 1), ("AFM", -1)):
+        (root / name / "OUTCAR").write_text(
+            f"magnetization (x)\n# of ion s tot\n1 0 1.125\n2 0 {val}\nGeneral timing\n")
+    assert "Co 2=-1" in run(*moments, "--check")
+    run(*moments, "-o", "moments.png")
+    run(*moments, "--style", "ppt", "-o", "moments-ppt.png")
+    assert (root / "moments.png").read_bytes() == (root / "moments-ppt.png").read_bytes()
+    run(*moments, "--style", "paper", "-o", "moments.pdf")
+    assert (root / "moments.pdf").read_bytes().startswith(b"%PDF")
     print("Smoke tests passed")
 
 

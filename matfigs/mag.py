@@ -135,12 +135,14 @@ class Run:
         return self.energy / self.units
 
 
-def _outcar(r, stream):
+def _outcar(r, stream, projection=None):
     finished = electronic = in_table = False
     iterating = False
     pots = []
     values = {}
     for line in stream:
+        if projection is not None:
+            projection.feed(line)
         if "Iteration " in line and re.search(r"Iteration\s+\d+\s*\(", line):
             iterating = True
             electronic = finished = r.relaxed = False
@@ -157,7 +159,9 @@ def _outcar(r, stream):
             r.relaxed = True
         if "General timing" in line:
             finished = True
-        if "magnetization (x)" in line:
+            if projection is not None:
+                iterating = False
+        if projection is None and "magnetization (x)" in line:
             in_table = True
             r.moments = []
         elif in_table:
@@ -170,7 +174,7 @@ def _outcar(r, stream):
             if "POTCAR:" in line:
                 pots.append(" ".join(line.split("POTCAR:")[1].split()))
             continue
-        if "sigma" in line.lower():
+        if projection is None and "sigma" in line.lower():
             match = re.search(r"energy\s*\(\s*sigma\s*->\s*0\s*\)\s*=\s*(\S+)", line, re.I)
             if match and not iterating:
                 r.energy = _float(match[1])
@@ -271,7 +275,7 @@ def _true(value):
     return value.upper().strip(".") in ("TRUE", "T")
 
 
-def _composition(r):
+def _composition(r, *, by_site=False):
     if not r.elements and r.potentials:
         r.elements = [v.split()[1].split("_")[0] for v in r.potentials]
     for name in ("CONTCAR", "POSCAR"):
@@ -290,7 +294,7 @@ def _composition(r):
         r.counts, r.elements = counts, elements
     if not r.counts or min(r.counts) < 1 or len(r.elements) != len(r.counts):
         raise ValueError("缺元素或原子数，请核对 ions per type、TITEL 或同次 POSCAR/CONTCAR")
-    if len(set(r.elements)) != len(r.elements):
+    if not by_site and len(set(r.elements)) != len(r.elements):
         raise ValueError("同一元素分为多类，请核对势与位点对应")
 
 
@@ -363,7 +367,7 @@ def _canonical(token):
         return {"FALSE": "F", "TRUE": "T"}.get(token.upper().strip("."), token.upper())
 
 
-def _signature(r):
+def _signature(r, *, allow_missing_u=False):
     fields = {}
     for key, value in r.params.items():
         if key not in KEYS | {"mesh"} or key in ("MAGMOM", "NSW", "NELM", "IBRION", "ISPIN"):
@@ -391,7 +395,7 @@ def _signature(r):
         fields.setdefault("METAGGA", ("NONE",))
     if _true(r.params.get("LDAU", "F")):
         fields.setdefault("LDAUTYPE", (2,))
-        if "LDAUU" not in fields:
+        if "LDAUU" not in fields and not allow_missing_u:
             raise ValueError("启用 LDAU 但缺 LDAUU")
     return fields
 

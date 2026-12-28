@@ -30,7 +30,7 @@ def _header(rows):
         if _true(p.get("LDAU", "F")):
             method = (method or "DFT") + " + U"
             fields = _signature(r)
-            if fields["LDAUTYPE"] == (2,) and "LDAUJ" in fields:
+            if fields["LDAUTYPE"] == (2,) and "LDAUJ" in fields and "LDAUU" in fields:
                 u = [v-fields["LDAUJ"][el] for el, v in fields["LDAUU"].items()
                      if fields.get("LDAUL", {}).get(el, -1) >= 0]
                 if len(u) == 1:
@@ -135,7 +135,7 @@ def figure(rows, paper, cn, reference=None, page=None):
     return fig
 
 
-def render_mag(rows, output, style, reference=None, page=None):
+def render_mag(rows, output, style, reference=None, page=None, draw=figure):
     cjk, serif = available_fonts()
     paper = style == "paper"
     if not paper and not cjk:
@@ -145,6 +145,6 @@ def render_mag(rows, output, style, reference=None, page=None):
     if cjk:
         fonts.append(cjk)
     with mpl.rc_context({"font.family": fonts, "pdf.fonttype": 42, "mathtext.fontset": "dejavusans"}):
-        fig = figure(rows, paper, bool(cjk) and not paper, reference, page)
+        fig = draw(rows, paper, bool(cjk) and not paper, page=page, **({"reference": reference} if reference else {}))
         with output.open("xb") as stream:
             fig.savefig(stream, format=output.suffix[1:], dpi=300 if paper else 360)
