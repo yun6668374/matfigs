@@ -148,6 +148,15 @@ def shell(row, center, candidates, nearest, cutoff, reciprocal):
         radius *= 2
 
 
+def nearest_distance(row, center, candidates, reciprocal):
+    # A growing sphere includes ties and self images, even in skew cells.
+    limit = min(min(np.linalg.norm(row.basis, axis=1)),
+                (row.volume / len(candidates))**(1/3))
+    while not (hits := shell(row, center, candidates, None, limit, reciprocal)):
+        limit *= 2
+    return hits[0][0]
+
+
 @dataclass
 class Result:
     rows: list
@@ -158,12 +167,12 @@ class Result:
     rule: str
 
 
-def bonds(runs, center, neighbor=None, nearest=None, cutoff=None):
-    if not center or (nearest is None) == (cutoff is None):
+def bonds(runs, center, neighbor=None, nearest=None, cutoff=None, reader=read_structure, auto=False):
+    if not auto and (not center or (nearest is None) == (cutoff is None)):
         raise ValueError("请指定 --center 以及 --nearest N 或 --cutoff Å")
     if nearest is not None and nearest < 1 or cutoff is not None and not (0 < cutoff < math.inf):
         raise ValueError("近邻数或半径应为正有限值")
-    rows = comparable_structures(runs, read_structure)
+    rows = comparable_structures(runs, reader)
     if len({r.source.name.startswith("POSCAR") for r in rows}) > 1:
         raise ValueError("不可混合 POSCAR 输入结构与末步结构")
     groups, counts, species = [], [], [set(), set()]
@@ -181,7 +190,8 @@ def bonds(runs, center, neighbor=None, nearest=None, cutoff=None):
         group = []
         reciprocal = np.linalg.norm(np.linalg.inv(row.basis), axis=0)
         for i in centers:
-            hits = shell(row, i, candidates, nearest, cutoff, reciprocal)
+            radius = 1.15*nearest_distance(row, i, candidates, reciprocal) if auto else cutoff
+            hits = shell(row, i, candidates, nearest, radius, reciprocal)
             species[0].add(atoms[i])
             species[1].update(atoms[h[1]] for h in hits)
             lengths = [h[0] for h in hits]
@@ -210,7 +220,7 @@ def bonds(runs, center, neighbor=None, nearest=None, cutoff=None):
         for v in values:
             v.pop()
     return Result(rows, values, *("/".join(sorted(s)) for s in species), counts,
-                  f"N={nearest}" if nearest else f"r ≤ {cutoff:g} Å")
+                  "r ≤ 1.15 d_min" if auto else f"N={nearest}" if nearest else f"r ≤ {cutoff:g} Å")
 
 
 def figure(result, paper, cn, page=None):

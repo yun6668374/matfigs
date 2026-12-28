@@ -157,12 +157,12 @@ def _read_projection(name, path):
     return r, values, fields
 
 
-def read_moments(runs, elements=None, sites=None, component=None):
+def read_moments(runs, elements=None, sites=None, component=None, reader=_read_projection):
     rows, names, data, errors = [], [], [], []
     known = {}
     for name, path in runs.items():
         try:
-            r, values, fields = _read_projection(name, path)
+            r, values, fields = reader(name, path)
             symbols = [s for s, n in zip(r.elements, r.counts) for _ in range(n)]
             fields["位点顺序"] = tuple(symbols)
             coords = _coordinates(r)

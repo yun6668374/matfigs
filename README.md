@@ -1,6 +1,6 @@
 # matfigs
 
-在无显示环境中读取 VASP 输出，生成 PNG 或 PDF。一次只写一个新文件，默认中文 PPT，`--style paper` 选英文论文风。相对路径以调用目录为准，含空格的路径请加引号。
+在无显示环境中读取 VASP 输出，生成 PNG 或 PDF。每次只渲染一种风格，mag 可批量写图，默认中文 PPT，`--style paper` 选英文论文风。相对路径以调用目录为准，含空格的路径请加引号。
 
 ## 从源码安装
 
@@ -22,10 +22,38 @@ pip 需要能取得构建依赖 setuptools 和运行依赖 NumPy、Matplotlib。
 |`dos --pdos`、`--orbitals`、`--combined`|元素、轨道、总态与分波组合|投影需位点映射和相应分量。四分量投影仅取电荷|
 |`combo`|普通能带与总 DOS|核对结构与通道，还需可比的能量参考|
 |`conv`|电子或离子能量变化|OSZICAR，不能据此判定力收敛|
-|`mag`|磁构型相对能量、局域磁矩、体积、键长与键角|按图选择能量、投影、晶格或完整结构|
+|`mag`|磁构型相对能量、局域磁矩、体积、键长与键角、优化收敛和自旋排列|按图选择能量、投影、晶格或完整结构|
 |`optics`|光吸收谱、反射谱|含动态介电函数的 vasprun.xml 或 OUTCAR|
 
 用 `matfigs dos --help` 等查看选项。示例中的目录和文件名请换为自己的输入。未指定输入文件时，各命令按下文约定在目录中查找。读取失败时检查文件是否完整，输出重名时换一个文件名。
+
+## 周期自旋排列
+
+```sh
+python matfigs.py mag ./mag --plots spins --check
+python matfigs.py mag ./mag --plots spins --elements Mn --style ppt -o spins.png
+python matfigs.py mag --case spiral=./run --plots spins --sites 2-6 --spin-radius 3.4 --style paper -o spin-map.pdf
+```
+
+每个面板独立读取同次计算末步的结构和 OUTCAR 逐离子 magnetization 表（支持 .gz）。按全局编号取 tot，单位 μB。晶格和坐标来自 CONTCAR、OUTCAR 或 vasprun.xml，多份末步数据交叉核对。请保留同次计算的元素、顺序与设置。只有初始 MAGMOM、总磁矩或 POSCAR 时无法确定末步排列。同元素重排若缺独立末步坐标，仍需人工核实。构型名沿用目录或 --case，不推断磁序。
+
+建议用 --elements 或 --sites 明确磁性子晶格。自动选择包含至少一个磁矩模长达到该构型最大值 10% 的元素，纳入该元素全部位点。弱磁位点可能漏选，各面板的自动选择可能不同，请查看日志。共线正负用红色向上、蓝色向下的等长箭头表示，零值无箭头。非共线和 SOC 需要完整 x/y/z 表，按 [VASP SAXIS](https://www.vasp.at/wiki/index.php/SAXIS) 旋转后正投影单位向量。视线方向的分量在图上不可见，接近视线时请查看日志中的笛卡尔三分量。
+
+对每个选定位点枚举选中子晶格的周期像，默认半径为本位点最近距离的 1.15 倍。--spin-radius 以 Å 改写统计范围。分母为两端均非零的有向近邻数，分子为共线异号或单位向量点积小于 −10⁻¹² 的对数。各位点计数相同时显示每位点的计数，否则合计，分母为零标 N/A。此几何范围不等同于交换作用范围。
+
+图中优先截取覆盖全部选中编号的局部配位多面体，否则显示晶胞与首个选定位点的近邻。灰线连接几何近邻，边中点附近有实际桥接原子时经该原子连线。图示截取独立于统计半径，日志列出周期平移。各面板共享晶格相对视角和比例尺，密集结构可能遮挡，建议按位点分组查看。
+
+## 磁性批量出图
+
+```sh
+python matfigs.py mag ./mag --plots energy,moments,volume --outdir figs
+python matfigs.py mag ./mag --all --check
+python matfigs.py mag ./mag --all --center O --neighbor Mn --nearest 2 --elements Mn --style paper --format both --outdir figs
+```
+
+--plots 按逗号列表依次处理，--all 依次选择 energy、moments、volume、bonds、relax、spins。多图默认当前目录，文件名如 spins-ppt.png。--format 可选 png（默认）、pdf 或 both（同风格两种格式）。重名报错，目录输出可显式 --overwrite。单文件 -o 始终拒绝覆盖。各图独立检查，失败会报告并返回非零状态，其他可绘图保留。
+
+多图未给任何键参数时，bonds 取所有原子为中心，纳入各中心最近原子距离 1.15 倍以内的邻居。请根据研究对象指定中心和配位。--elements 或 --sites 同时作用于 moments 与 spins，--component 仅筛选 moments。--reference 仅作用于能量和体积。一次只选一种风格。
 
 ## 磁构型相对能量
 
@@ -247,9 +275,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.19.0-portable.zip.sha256
-unzip matfigs-v0.19.0-portable.zip
-cd matfigs-v0.19.0-portable
+sha256sum -c matfigs-v0.20.0-portable.zip.sha256
+unzip matfigs-v0.20.0-portable.zip
+cd matfigs-v0.20.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

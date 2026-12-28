@@ -194,7 +194,7 @@ def figure(rows, paper, cn, reference=None, page=None):
     return fig
 
 
-def render_mag(rows, output, style, reference=None, page=None, draw=figure):
+def render_mag(rows, output, style, reference=None, page=None, draw=figure, *, overwrite=False):
     cjk, serif = available_fonts()
     paper = style == "paper"
     if not paper and not cjk:
@@ -205,5 +205,5 @@ def render_mag(rows, output, style, reference=None, page=None, draw=figure):
         fonts.append(cjk)
     with mpl.rc_context({"font.family": fonts, "pdf.fonttype": 42, "mathtext.fontset": "dejavusans"}):
         fig = draw(rows, paper, bool(cjk) and not paper, page=page, **({"reference": reference} if reference else {}))
-        with output.open("xb") as stream:
+        with output.open("wb" if overwrite else "xb") as stream:
             fig.savefig(stream, format=output.suffix[1:], dpi=300 if paper else 360)

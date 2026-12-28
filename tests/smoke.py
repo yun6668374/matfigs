@@ -189,6 +189,23 @@ def check(root, launcher):
     assert (root / "bonds.png").read_bytes() == (root / "bonds-ppt.png").read_bytes()
     run(*bonds, "--style", "paper", "-o", "bonds.pdf")
     assert (root / "bonds.pdf").read_bytes().startswith(b"%PDF")
+    spins = [*mag, "--plots", "spins"]
+    assert "8/8" in run(*spins, "--check")
+    run(*spins, "-o", "spins.png")
+    run(*mag, "--plots", "moments,spins", "--style", "ppt", "--outdir", "set")
+    assert (root / "spins.png").read_bytes() == (root / "set/spins-ppt.png").read_bytes()
+    run(*mag, "--all", "--style", "paper", "--outdir", "partial", "--format", "pdf", ok=False)
+    assert {p.stem for p in (root / "partial").iterdir()} == {
+        k+"-paper" for k in ("moments", "bonds", "volume", "spins")}
+    run(*mag, "--plots", "spins,spins", "--check", ok=False)
+    run(*mag, "--plots", "volume", "--all", "--check", ok=False)
+    for name in ("FM", "AFM"):
+        with (root / name / "OUTCAR").open("a") as stream:
+            stream.write("FREE ENERGIE OF THE ION-ELECTRON SYSTEM\nenergy(sigma->0) = -4\nGeneral timing\n")
+    assert run(*mag, "--all", "--check").count("检查通过") == 6
+    run(*mag, "--plots", "spins,volume", "--outdir", "批量 test", "--format", "both")
+    assert len(list((root / "批量 test").iterdir())) == 4
+    run(*mag, "--plots", "spins,volume", "--outdir", "批量 test", ok=False)
     print("Smoke tests passed")
 
 

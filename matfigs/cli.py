@@ -46,6 +46,85 @@ def doctor():
     return 0 if ok else 1
 
 
+def _mag(args, style):
+    from functools import cache
+    from .mag import compare, discover
+    from .mag_plot import render_mag, figure
+    from .moments import read_moments, moment_figure, _read_projection
+    from .bonds import bonds, read_structure, figure as bond_plot
+    from .volume import volumes
+    from .relax import traces, figure as relax_plot
+    from .spins import scenes, figure as spin_plot
+
+    kinds = ["energy", "moments", "volume", "bonds", "relax", "spins"]
+    plots = kinds if args.all else [s.strip() for s in
+                                    ("energy" if args.plots is None else args.plots).split(",")]
+    if set(plots) - set(kinds) or len(set(plots)) != len(plots):
+        raise ValueError(f"--plots 请指定不重复的图种 {kinds}")
+    if args.output and len(plots) > 1:
+        raise ValueError("多图请用 --outdir")
+    if (args.output or args.check) and (args.format or args.overwrite):
+        raise ValueError("--format 和 --overwrite 仅用于目录输出")
+    if len(plots) == 1 and not (args.output or args.check or args.outdir):
+        raise ValueError("单图请指定 -o、--outdir 或 --check")
+    options = [
+        (["volume"], args.volume_unit), (["energy", "volume"], args.reference),
+        (["moments", "spins"], args.elements or args.sites), (["moments"], args.component),
+        (["spins"], args.spin_radius), (["relax"], args.field or args.energy_source),
+        (["bonds"], next((v for v in (args.center,args.neighbor,args.nearest,args.cutoff)
+                          if v is not None), None))]
+    for targets, value in options:
+        if value is not None and not set(targets).intersection(plots):
+            raise ValueError(f"选项 {value} 需要 --plots {','.join(targets)}")
+    runs = discover(args.source, args.case, args.recursive,
+                    labels_from_path=len(plots) > 1 or plots[0] in ("relax", "spins"))
+    structure, projection = cache(read_structure), cache(_read_projection)
+    errors = []
+    for kind in plots:
+        try:
+            draw, ref = figure, None
+            if kind == "energy":
+                ref = args.reference
+                result = compare(runs, ref)
+            elif kind == "volume":
+                ref = args.reference
+                result = volumes(runs, args.volume_unit, ref)
+            elif kind == "moments":
+                draw = moment_figure
+                result = read_moments(runs, args.elements, args.sites, args.component, projection)
+            elif kind == "bonds":
+                draw = bond_plot
+                auto = len(plots) > 1 and all(v is None for v in
+                                        (args.center, args.neighbor, args.nearest, args.cutoff))
+                if auto:
+                    print("bonds 自动统计所有中心，范围为各自最近距离的 1.15 倍，请核对配位")
+                result = bonds(runs, args.center, args.neighbor, args.nearest, args.cutoff, structure, auto)
+            elif kind == "relax":
+                draw = relax_plot
+                result = traces(runs, args.field, args.energy_source)
+            else:
+                draw = spin_plot
+                result = scenes(runs, args.elements, args.sites, args.spin_radius, structure, projection)
+            if args.check:
+                print(kind, "检查通过")
+                continue
+            folder = args.outdir or Path.cwd()
+            formats = ["png", "pdf"] if args.format == "both" else [args.format or "png"]
+            paths = [args.output] if args.output else [folder / f"{kind}-{style}.{ext}" for ext in formats]
+            if not args.output:
+                folder.mkdir(parents=True, exist_ok=True)
+            for path in paths:
+                if path.exists() and not args.overwrite:
+                    raise ValueError(f"文件已存在 {path}")
+            for path in paths:
+                render_mag(result, path, style, ref, args.page, draw, overwrite=args.overwrite)
+                print(kind, style, "→", path)
+        except (ValueError, OSError, IndexError, EOFError, OverflowError) as exc:
+            errors.append(f"{kind} 失败 {exc}")
+    if errors:
+        raise ValueError("\n".join(errors))
+
+
 def main():
     # Windows pipes can use a legacy code page even when the console uses UTF-8.
     if os.name == "nt" and (sys.flags.ignore_environment or not os.getenv("PYTHONIOENCODING")):
@@ -126,13 +205,18 @@ def main():
     optics.add_argument("--plane-axis", choices=list("xyz"), help="斜入射面内切向轴，该轴对应 p，另一横轴对应 s")
     optics.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
     optics.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
-    mag = commands.add_parser("mag", help="磁构型相对能量、局域磁矩、体积、键长键角或优化收敛", allow_abbrev=False,
+    mag = commands.add_parser("mag", help="磁构型相对能量、局域磁矩、体积、键长键角、优化收敛和自旋排列", allow_abbrev=False,
                               epilog="示例：%(prog)s ./mag --check 或 %(prog)s --case x=./a --case y=./b -o compare.png")
     mag.add_argument("source", nargs="?", type=Path, help="计算根目录")
     mag.add_argument("--recursive", action="store_true", help="递归查找")
     mag.add_argument("--case", action="append", default=[], help="标签=计算目录，可重复")
     mag.add_argument("--reference", help="能量零点或体积差基准，分别默认最低能量或首项")
-    mag.add_argument("--plots", choices=["energy", "moments", "volume", "bonds", "relax"], default="energy")
+    group = mag.add_mutually_exclusive_group()
+    group.add_argument("--plots", help="逗号分隔 energy,moments,volume,bonds,relax,spins，默认 energy")
+    group.add_argument("--all", action="store_true", help="全部六种磁性图")
+    mag.add_argument("--spin-radius", type=float, help="反向统计的周期近邻半径 (Å)")
+    mag.add_argument("--format", choices=["png", "pdf", "both"], help="目录输出格式，默认 png")
+    mag.add_argument("--overwrite", action="store_true", help="允许覆盖目录输出中的同名图")
     mag.add_argument("--field", choices=["E0", "F"], help="relax 离子能量，默认优先 E0")
     mag.add_argument("--energy-source", choices=["OUTCAR", "vasprun.xml", "OSZICAR"],
                      help="relax 指定各目录中的能量来源")
@@ -148,7 +232,8 @@ def main():
     mag.add_argument("--component", choices=["x", "y", "z"], help="磁矩分量，默认全部")
     mag.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
     mag.add_argument("--page", help="PPT 页码，如 01 / 06")
-    action = mag.add_mutually_exclusive_group(required=True)
+    action = mag.add_mutually_exclusive_group()
+    action.add_argument("--outdir", type=Path, help="批量输出目录，默认当前目录")
     action.add_argument("--check", action="store_true", help="只检查，不写图")
     action.add_argument("-o", "--output", type=Path, help="新 PNG 或 PDF")
     args = parser.parse_args()
@@ -169,56 +254,7 @@ def main():
             band.error(f"请提供已有目录或 EIGENVAL 文件，收到 {source}")
     try:
         if args.command == "mag":
-            from matfigs.mag import compare, discover
-            runs = discover(source, args.case, args.recursive, labels_from_path=args.plots == "relax")
-            if args.volume_unit and args.plots != "volume":
-                raise ValueError("--volume-unit 需要 --plots volume")
-            if args.plots != "bonds" and any(v is not None for v in
-                    (args.center, args.neighbor, args.nearest, args.cutoff)):
-                raise ValueError("中心与近邻参数需要 --plots bonds")
-            if args.plots != "relax" and (args.field or args.energy_source):
-                raise ValueError("--field 和 --energy-source 需要 --plots relax")
-            if args.plots == "moments":
-                from matfigs.moments import read_moments, moment_figure
-                if args.reference is not None:
-                    raise ValueError("--reference 仅用于 energy")
-                matrix = read_moments(runs, args.elements, args.sites, args.component)
-                if not args.check:
-                    from matfigs.mag_plot import render_mag
-                    render_mag(matrix, args.output, style, page=args.page, draw=moment_figure)
-                    print(f"{style} → {args.output}")
-                return
-            if any(v is not None for v in (args.elements, args.sites, args.component)):
-                raise ValueError("位点和分量筛选需要 --plots moments")
-            if args.plots == "relax":
-                from matfigs.relax import traces, figure
-                if args.reference is not None:
-                    raise ValueError("relax 逐构型末步归零，不使用 --reference")
-                result = traces(runs, args.field, args.energy_source)
-                if not args.check:
-                    from matfigs.mag_plot import render_mag
-                    render_mag(result, args.output, style, page=args.page, draw=figure)
-                    print(f"{style} → {args.output}")
-                return
-            if args.plots == "bonds":
-                from matfigs.bonds import bonds, figure
-                if args.reference is not None:
-                    raise ValueError("键长和键角不使用 --reference")
-                result = bonds(runs, args.center, args.neighbor, args.nearest, args.cutoff)
-                if not args.check:
-                    from matfigs.mag_plot import render_mag
-                    render_mag(result, args.output, style, page=args.page, draw=figure)
-                    print(f"{style} → {args.output}")
-                return
-            if args.plots == "volume":
-                from matfigs.volume import volumes
-                rows = volumes(runs, args.volume_unit, args.reference)
-            else:
-                rows = compare(runs, args.reference)
-            if not args.check:
-                from matfigs.mag_plot import render_mag
-                render_mag(rows, args.output, style, args.reference, args.page)
-                print(f"{style} → {args.output}")
+            _mag(args, style)
             return
         if args.command == "optics":
             from matfigs.optics import read_optics, render_optics
