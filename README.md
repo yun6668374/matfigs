@@ -22,7 +22,7 @@ pip 需要能取得构建依赖 setuptools 和运行依赖 NumPy、Matplotlib。
 |`dos --pdos`、`--orbitals`、`--combined`|元素、轨道、总态与分波组合|投影需位点映射和相应分量。四分量投影仅取电荷|
 |`combo`|普通能带与总 DOS|核对结构与通道，还需可比的能量参考|
 |`conv`|电子或离子能量变化|OSZICAR，不能据此判定力收敛|
-|`mag`|磁构型相对能量、局域磁矩|末步 E₀ 按最简化学式归一化，局域投影按原子编号展示|
+|`mag`|磁构型相对能量、局域磁矩、体积、键长与键角|按图选择能量、投影、晶格或完整结构|
 |`optics`|光吸收谱、反射谱|含动态介电函数的 vasprun.xml 或 OUTCAR|
 
 用 `matfigs dos --help` 等查看选项。示例中的目录和文件名请换为自己的输入。未指定输入文件时，各命令按下文约定在目录中查找。读取失败时检查文件是否完整，输出重名时换一个文件名。
@@ -69,6 +69,21 @@ python matfigs.py mag --case stripe=./run1 --case spiral=./run2 --plots volume -
 --check 同时列出整胞和最简化学式单元体积。按元素合计原子数后取最大公约数作为单元数，单质按每原子计。不同最简组成不能直接比较。单元数相同时默认画整胞（--volume-unit cell），不同时自动按每化学式单元（--volume-unit fu）比较并拒绝强制整胞。构型顺序遵循 mag，PPT 默认比较末项相对首项的百分变化，--reference 指定分母，基准为末项时改用首项与之比较。标签过长时省略差值脚注。
 
 仅 CONTCAR 可绘制末步快照，不能证明弛豫收敛。请核实计算方法、赝势、U、采样、固定晶格约束和收敛状态。构型名取自目录或 --case。缺陷、分子晶体等请先核实最简式是否符合所需归一化定义。
+
+## 周期结构的键长与键角
+
+```sh
+python matfigs.py mag ./mag --plots bonds --center O --neighbor Fe --nearest 2 --check
+python matfigs.py mag ./mag --plots bonds --center O --neighbor Fe --nearest 2 --style ppt -o bonds.png
+python matfigs.py mag ./mag --plots bonds --center O --neighbor Fe --nearest 2 --style paper -o bonds.pdf
+python matfigs.py mag --case sample=./run --plots bonds --center 1,3 --neighbor N,F --cutoff 2.4 -o local.png
+```
+
+需要同一结构的晶格（Å）、元素、原子数和坐标。优先用 CONTCAR，其次用 vasprun.xml 的 finalpos 或末步结构、OUTCAR 的末步 POSITION 表。支持 .gz。多源核对晶格、组成和按原子顺序的周期等价坐标。缺少以上三种文件时可单独读取 POSCAR 输入快照，不与末步混合。沿用体积图的计算设置和组成检查。请核实不同构型间原子编号的对应关系。
+
+--center 选择角顶点，--neighbor 过滤候选近邻，默认全部。均可用元素或从 1 开始的全局原子编号，逗号分隔。--nearest N 取每个中心最近的 N 个周期像，--cutoff R 取距离不超过 R Å 的全部周期像。二者必选一个。排除中心自身的零平移，保留同一原子的不同像。最近 N 个切开等距壳层时请改用完整配位数或半径。按三维周期处理，表面体系须检查真空层及跨层近邻。距离筛选不能证明化学成键。
+
+所有中心都为二配位时，逐中心按距离排序，分别统计短键、长键和夹角。其余情况汇总每个中心到近邻的距离及近邻两两组成的夹角，每条有向键和每个无序近邻对分别等权。多元素筛选会合并统计，分物种分析请分别运行。零配位不计入均值。某构型没有键时报告错误，没有角时显示横线，所有构型均无角时只画键长。圆点为均值，线段为最小值至最大值。--check 列出各中心的配位、近邻原子及晶格平移、距离、按近邻列表两两组合的角度（°）和统计量。大半径会增加周期像数量，角度数量随配位数平方增长。
 
 ## 光吸收谱
 
@@ -217,9 +232,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.17.0-portable.zip.sha256
-unzip matfigs-v0.17.0-portable.zip
-cd matfigs-v0.17.0-portable
+sha256sum -c matfigs-v0.18.0-portable.zip.sha256
+unzip matfigs-v0.18.0-portable.zip
+cd matfigs-v0.18.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

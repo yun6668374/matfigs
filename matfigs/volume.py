@@ -21,15 +21,19 @@ def vector(line):
     return [_float(t) for t in line.split()[:3]]
 
 
-def contcar(stream):
+def lattice(stream):
     stream.readline()
     scale = [_float(t) for t in stream.readline().split("!")[0].split()]
     basis = np.array([vector(stream.readline()) for _ in range(3)])
     if len(scale) == 1 and scale[0] < 0:
-        return basis * (-scale[0] / determinant(basis))**(1/3)
+        scale = [(-scale[0] / determinant(basis))**(1/3)]
     if len(scale) not in (1, 3) or min(scale) <= 0:
         raise ValueError(f"CONTCAR 缩放因子无效 {scale}")
-    return basis * scale
+    return basis * scale, scale
+
+
+def contcar(stream):
+    return lattice(stream)[0]
 
 
 class Cell:
@@ -87,8 +91,10 @@ class Volume(Run):
         return self.volume / self.units if self.normalized else self.volume
 
 
-def read_volume(name, path):
+def read_volume(name, path, geometry=None):
     con, out, xml = [_file(path, s) for s in ("CONTCAR", "OUTCAR", "vasprun.xml")]
+    if geometry is not None and not (con or out or xml):
+        con = _file(path, "POSCAR")
     if not (con or out or xml):
         raise ValueError("缺末步晶格，请提供 CONTCAR、OUTCAR 或 vasprun.xml")
     r = Volume(name, path, con or out or xml, params=_incar(path))
@@ -96,10 +102,12 @@ def read_volume(name, path):
     if con:
         with _open(con) as stream:
             bases[con.name] = contcar(stream)
+        if geometry is not None:
+            geometry.structure(con)
     for p, reader in ((out, _outcar), (xml, _xml)):
         if not p:
             continue
-        cell = Cell()
+        cell = Cell() if geometry is None else geometry.cell(p)
         meta = r if not out or p == out else Volume(name, path, p)
         with _open(p) as stream:
             reader(meta, stream, cell=cell)
@@ -141,15 +149,19 @@ def read_volume(name, path):
             r.counts = list(map(int, " ".join(fields).split("!")[0].split()))
             r.notes.append("旧版 CONTCAR，元素需由同次 POSCAR 或 POTCAR 确认")
     if not out and not xml:
-        r.notes.append("仅 CONTCAR，未确认收敛")
-    return _metadata(r, by_site=True)
+        r.notes.append("仅 POSCAR 输入结构，不能确认末步或收敛" if con.name.startswith("POSCAR")
+                       else "仅 CONTCAR，未确认收敛")
+    r = _metadata(r, by_site=True)
+    if geometry is not None:
+        geometry.resolve(r, np.asarray(basis))
+    return r
 
 
-def volumes(runs, unit=None, reference=None):
+def comparable_structures(runs, reader):
     rows, known, errors = [], {}, []
     for name, path in runs.items():
         try:
-            r = read_volume(name, path)
+            r = reader(name, path)
             fields = _signature(r, allow_missing_u=True)
             if fields.get("LDAU") == ("T",) and "LDAUU" not in fields:
                 r.notes.append("缺 LDAUU，请核对 U 设置")
@@ -169,6 +181,16 @@ def volumes(runs, unit=None, reference=None):
             errors.append(f"{name} {path} {exc}")
     if errors:
         raise ValueError("\n".join(errors) + "\n请核对同次计算末步结构与可比设置")
+    for r in rows:
+        missing = known.keys() - _signature(r, allow_missing_u=True).keys() - {"组成"}
+        if missing:
+            print(r.name, "缺少可比字段", *sorted(missing))
+    print("首个已知设置", known)
+    return rows
+
+
+def volumes(runs, unit=None, reference=None):
+    rows = comparable_structures(runs, read_volume)
     if reference is not None and reference not in runs:
         raise ValueError(f"参考态 {reference} 不存在，可选 {list(runs)}")
     mixed = len({r.units for r in rows}) > 1
@@ -176,9 +198,6 @@ def volumes(runs, unit=None, reference=None):
         raise ValueError("各胞化学式单元数不同，请用 --volume-unit fu 比较")
     for r in rows:
         r.normalized = mixed or unit == "fu"
-        missing = known.keys() - _signature(r, allow_missing_u=True).keys() - {"组成"}
-        if missing:
-            print(r.name, "缺少可比字段", *sorted(missing))
     print("作图单位", "Å³/f.u." if rows[0].normalized else "Å³/cell",
-          "体积差基准", reference or rows[0].name, "首个已知设置", known)
+          "体积差基准", reference or rows[0].name)
     return rows

@@ -175,6 +175,13 @@ def check(root, launcher):
     assert (root / "cell.png").read_bytes() == (root / "cell-ppt.png").read_bytes()
     run(*volume, "--volume-unit", "fu", "--style", "paper", "-o", "fu.pdf")
     assert (root / "fu.pdf").read_bytes().startswith(b"%PDF")
+    bonds = [*mag, "--plots", "bonds", "--center", "Co", "--nearest", "8"]
+    assert "CN 8" in run(*bonds, "--check")
+    run(*bonds, "-o", "bonds.png")
+    run(*bonds, "--style", "ppt", "-o", "bonds-ppt.png")
+    assert (root / "bonds.png").read_bytes() == (root / "bonds-ppt.png").read_bytes()
+    run(*bonds, "--style", "paper", "-o", "bonds.pdf")
+    assert (root / "bonds.pdf").read_bytes().startswith(b"%PDF")
     print("Smoke tests passed")
 
 

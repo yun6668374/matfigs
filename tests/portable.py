@@ -9,7 +9,7 @@ FILES = ("LICENSE", "README.md", "requirements.txt", "matfigs.py",
          "matfigs/band.py", "matfigs/band_plot.py",
          "matfigs/dos.py", "matfigs/dos_plot.py", "matfigs/combo.py", "matfigs/conv.py",
          "matfigs/optics.py", "matfigs/quad.py", "matfigs/mag.py", "matfigs/mag_plot.py",
-         "matfigs/moments.py", "matfigs/volume.py")
+         "matfigs/moments.py", "matfigs/volume.py", "matfigs/bonds.py")
 mode, tag = sys.argv[1:]
 base = f"matfigs-{tag}-portable"
 archive = Path(base + ".zip")
