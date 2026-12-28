@@ -54,7 +54,7 @@ def main():
                 stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     prog = {"matfigs.py": "python matfigs.py", "__main__.py": "python -m matfigs"}.get(
         Path(sys.argv[0]).name, "matfigs")
-    parser = Parser(prog=prog, description="离线绘制 VASP 能带、态密度、两联图、收敛曲线与吸收谱",
+    parser = Parser(prog=prog, description="离线绘制 VASP 能带、态密度、两联图、收敛曲线、磁构型相对能量与光谱",
                     epilog="每次输出一个新 PNG 或 PDF。默认 ppt，可指定一次 --style paper。"
                            "用 %(prog)s 子命令 --help 查看示例。", allow_abbrev=False)
     parser.add_argument("--version", action="version", version=__version__)
@@ -126,6 +126,18 @@ def main():
     optics.add_argument("--plane-axis", choices=list("xyz"), help="斜入射面内切向轴，该轴对应 p，另一横轴对应 s")
     optics.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
     optics.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
+    mag = commands.add_parser("mag", help="磁构型末步 E0 相对能量（meV/f.u.）", allow_abbrev=False,
+                              epilog="示例：%(prog)s ./mag --check 或 %(prog)s --case x=./a --case y=./b -o compare.png")
+    mag.add_argument("source", nargs="?", type=Path, help="计算根目录")
+    mag.add_argument("--recursive", action="store_true", help="递归查找")
+    mag.add_argument("--case", action="append", default=[], help="标签=计算目录，可重复")
+    mag.add_argument("--reference", help="零点构型标签，默认取每化学式单元最低能量")
+    mag.add_argument("--plots", choices=["energy"], default="energy")
+    mag.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
+    mag.add_argument("--page", help="PPT 页码，如 01 / 06")
+    action = mag.add_mutually_exclusive_group(required=True)
+    action.add_argument("--check", action="store_true", help="只检查，不写图")
+    action.add_argument("-o", "--output", type=Path, help="新 PNG 或 PDF")
     args = parser.parse_args()
     os.environ["MPLBACKEND"] = "Agg"
     if args.command == "doctor":
@@ -135,7 +147,7 @@ def main():
     style = args.style[0] if args.style else "ppt"
     source = getattr(args, "source", None)
     command = commands.choices[args.command]
-    if args.output.suffix.lower() not in (".png", ".pdf"):
+    if args.output and args.output.suffix.lower() not in (".png", ".pdf"):
         command.error(f"请用 -o 指定 .png 或 .pdf 新文件，收到 {args.output}")
     if args.command == "band":
         if source.is_file() and source.name == "EIGENVAL":
@@ -143,6 +155,14 @@ def main():
         elif not source.is_dir():
             band.error(f"请提供已有目录或 EIGENVAL 文件，收到 {source}")
     try:
+        if args.command == "mag":
+            from matfigs.mag import compare, discover
+            rows = compare(discover(source, args.case, args.recursive), args.reference)
+            if not args.check:
+                from matfigs.mag_plot import render_mag
+                render_mag(rows, args.output, style, args.reference, args.page)
+                print(f"{style} → {args.output}")
+            return
         if args.command == "optics":
             from matfigs.optics import read_optics, render_optics
             if args.reflectance:

@@ -22,9 +22,24 @@ pip 需要能取得构建依赖 setuptools 和运行依赖 NumPy、Matplotlib。
 |`dos --pdos`、`--orbitals`、`--combined`|元素、轨道、总态与分波组合|投影需位点映射和相应分量。四分量投影仅取电荷|
 |`combo`|普通能带与总 DOS|核对结构与通道，还需可比的能量参考|
 |`conv`|电子或离子能量变化|OSZICAR，不能据此判定力收敛|
+|`mag`|磁构型相对能量|多目录末步 E₀ 和组成，按最简化学式归一化|
 |`optics`|光吸收谱、反射谱|含动态介电函数的 vasprun.xml 或 OUTCAR|
 
 用 `matfigs dos --help` 等查看选项。示例中的目录和文件名请换为自己的输入。未指定输入文件时，各命令按下文约定在目录中查找。读取失败时检查文件是否完整，输出重名时换一个文件名。
+
+## 磁构型相对能量
+
+```sh
+python matfigs.py mag ./mag --check
+python matfigs.py mag ./mag --plots energy --style ppt -o relative.png
+python matfigs.py mag --case stripe=./run1 --case spiral=./run2 --reference stripe --style paper -o relative.pdf
+```
+
+`--check` 与绘图共用检查，只打印来源、末步 E₀、组成、化学式单元数、设置和能差。可直接出图。默认查根目录、一级子目录和其中的 relax、static、scf、opt 等步骤。`--recursive` 扩展层级。扫描跳过隐藏、常用输出目录和目录链接。完整标签按 FM、AFM、A-AFM、C-AFM、G-AFM 排列，支持数字前缀、A_AFM、GAFM 等。未知候选或同名多份结果请用 `--case 标签=计算目录` 指明。只给映射时仅比较列出的目录，保留输入顺序和自定义名称。与根目录同用时映射优先，再追加其他识别项。长标签换行，多构型分行共用纵轴范围。PPT 可用 `--page "01 / 06"` 添加页码。
+
+每个目录按 OUTCAR、vasprun.xml、OSZICAR 的顺序选首个存在的文件，支持 .gz。分别读末步 energy(sigma→0)、XML 能量和 E0。XML 有完整末次电子步时用离子自由能加该步 E₀ 与自由能之差。OSZICAR 舍入可能影响近简并排序。首选结果损坏时请核对同次输出。需能从结果或配套 POSCAR、CONTCAR、势标题确定元素及原子数。每个元素限一类，按各元素计数的最大公约数 Z 归一化，单质按原子计。ΔE = 1000 × (E₀/Z − E₀,ref/Zref)，单位 meV/f.u.。默认取归一化后最低项为零，并列时首项作参考。`--reference` 使用显示标签，可产生负值。
+
+请保留同次 INCAR、KPOINTS 等记录。组成、已知泛函、U、赝势标题、截断能、每式电子数、SOC 等关键设置冲突或发现未收敛时停止。缺少可选信息时报告缺项，仍能绘图。请人工确认未记录的设置、不同超胞的采样密度、结构约束和收敛精度。标题一致不能证明势文件逐字节一致。标签表示指定构型。共线 OUTCAR 可按初始非零 MAGMOM 位点核对末步投影符号，不自动判定磁序。缺投影、非共线或 SOC 时不据单轴判断磁序。
 
 ## 光吸收谱
 
@@ -173,9 +188,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.14.0-portable.zip.sha256
-unzip matfigs-v0.14.0-portable.zip
-cd matfigs-v0.14.0-portable
+sha256sum -c matfigs-v0.15.0-portable.zip.sha256
+unzip matfigs-v0.15.0-portable.zip
+cd matfigs-v0.15.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

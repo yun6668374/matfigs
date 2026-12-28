@@ -28,7 +28,7 @@ def check(root, launcher):
 
     run("--help")
     assert "matplotlib" in run("doctor")
-    for cmd in ("band", "dos", "combo", "conv", "optics"):
+    for cmd in ("band", "dos", "combo", "conv", "optics", "mag"):
         help_text = run(cmd, "--help")
         assert "示例" in help_text and "--style" in help_text
         assert "PNG" in help_text and "PDF" in help_text
@@ -140,6 +140,20 @@ def check(root, launcher):
     assert (root / "R.png").read_bytes() == (root / "R-ppt.png").read_bytes()
     run(*reflection, "--style", "paper", "-o", "R.pdf")
     run("optics", optic, "--reflectance", "-o", "bad.png", ok=False)
+    for label, energy in (("FM", "-4"), ("AFM", "-4.25")):
+        path = root / label
+        path.mkdir()
+        (path / "OSZICAR").write_text(f"1 F= -5 E0= {energy}\n")
+        (path / "POSCAR").write_text("test\n1\n1 0 0\n0 1 0\n0 0 1\nCo\n2\n")
+    mag = ["mag", "--case", "FM=FM", "--case", "AFM=AFM"]
+    assert "125 meV/f.u." in run(*mag, "--check")
+    assert "-125 meV/f.u." in run(*mag, "--reference", "FM", "--check")
+    run(*mag, "-o", "mag.png")
+    run(*mag, "--style", "ppt", "-o", "mag-ppt.png")
+    assert (root / "mag.png").read_bytes() == (root / "mag-ppt.png").read_bytes()
+    run(*mag, "--style", "paper", "-o", "mag.pdf")
+    assert (root / "mag.pdf").read_bytes().startswith(b"%PDF")
+    run(*mag, "--reference", "missing", "-o", "bad.png", ok=False)
     print("Smoke tests passed")
 
 

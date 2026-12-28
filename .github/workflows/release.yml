@@ -56,7 +56,7 @@ jobs:
       - name: Extract and test offline without a display or source imports
         run: |
           area=$(mktemp -d)
-          cp *.zip tests/smoke.py tests/test_bands.py tests/test_dos.py tests/test_combo.py tests/test_conv.py tests/test_optics.py "$area/"
+          cp *.zip tests/smoke.py tests/test_bands.py tests/test_dos.py tests/test_combo.py tests/test_conv.py tests/test_optics.py tests/test_mag.py "$area/"
           cd "$area"
           sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
             HOME="$area" PATH=/tmp/plot-env/bin:/usr/bin:/bin LANG=C.UTF-8 TAG="$TAG" \
@@ -95,7 +95,7 @@ jobs:
           test "$(sha256sum *.zip | cut -d' ' -f1)" = "$DIGEST"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" *.zip *.zip.sha256 -R "$GITHUB_REPOSITORY" \
-            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 combo --layout quad 四联图，展示光吸收、路径能带、总态和轨道投影。默认读取 DOS 同步动态介电谱，独立光学文件用 --optics。需同体系可比计算及可靠能量对齐，光子能量独立。普通 combo 默认两联。累计支持普通与全部能带、总态密度、元素与轨道投影、总态与分波组合、能带与总态密度两联、OSZICAR 能量变化、吸收谱、反射谱和四联图。每次输出 PPT 或 paper 一种风格。提交 $GITHUB_SHA。
+            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 mag 磁构型相对能量图，支持多目录预检、自定义标签与参考态。按最简化学式单元归一化末步 E₀。请核对收敛、赝势和采样，缺失信息须人工确认。累计支持普通与全部能带、总态密度、元素与轨道投影、总态与分波组合、能带与总态密度两联、OSZICAR 能量变化、吸收谱、反射谱、四联图和磁构型相对能量。每次输出 PPT 或 paper 一种风格。提交 $GITHUB_SHA。
           从源码安装时在含 pyproject.toml 的目录运行 python -m pip install .，再用 matfigs doctor 自检。离线 ZIP 直接使用下方脚本命令。
           已测 Ubuntu 24.04，无网无显示。运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4。需自备这些依赖，中文字体可选。绘制能带需要与路径匹配的 EIGENVAL，四联图也支持路径 vasprun.xml。自动网格不能替代能带路径。未在实际超算测试，详见包内 README。
           解压并查看帮助
@@ -104,6 +104,9 @@ jobs:
           unzip matfigs-$GITHUB_REF_NAME-portable.zip
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py doctor
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py --help
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --check
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --style ppt -o relative.png
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --style paper -o relative.pdf
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py band ./band -o band.png
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py band ./band --full --style paper -o full-paper.pdf
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py dos ./dos --style ppt -o total.png
@@ -151,6 +154,10 @@ jobs:
           python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--pdos'
           python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--orbitals'
           python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--combined'
+          python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- '--case'
+          python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- '--check'
+          python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- '--reference'
+          python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- '--recursive'
           python3 "${archive%.zip}/matfigs.py" conv --help | grep -F -- '--segment'
           python3 "${archive%.zip}/matfigs.py" optics --help | grep -F -- '--components'
           python3 "${archive%.zip}/matfigs.py" optics --help | grep -F -- '--block'
