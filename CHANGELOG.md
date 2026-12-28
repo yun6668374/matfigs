@@ -1,5 +1,9 @@
 # 变更记录
 
+## v0.19.0
+
+- 新增 mag --plots relax。支持从 OUTCAR、vasprun.xml 或 OSZICAR 读取离子步能量，按各构型末步归零，换算为 meV/f.u.。PPT 和 paper 按构型数与步数调整面板，纵轴独立，缺步断线。
+
 ## v0.18.0
 
 - 新增 mag --plots bonds。支持按元素或原子编号选取中心与近邻，按近邻数或半径计算三维周期键长和键角。二配位逐中心区分短键和长键。PPT 与 paper 分别输出均值和范围。

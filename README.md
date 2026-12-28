@@ -85,6 +85,21 @@ python matfigs.py mag --case sample=./run --plots bonds --center 1,3 --neighbor 
 
 所有中心都为二配位时，逐中心按距离排序，分别统计短键、长键和夹角。其余情况汇总每个中心到近邻的距离及近邻两两组成的夹角，每条有向键和每个无序近邻对分别等权。多元素筛选会合并统计，分物种分析请分别运行。零配位不计入均值。某构型没有键时报告错误，没有角时显示横线，所有构型均无角时只画键长。圆点为均值，线段为最小值至最大值。--check 列出各中心的配位、近邻原子及晶格平移、距离、按近邻列表两两组合的角度（°）和统计量。大半径会增加周期像数量，角度数量随配位数平方增长。
 
+## 多构型优化收敛
+
+```sh
+python matfigs.py mag ./mag --plots relax --check
+python matfigs.py mag ./mag --plots relax --style ppt -o relax.png
+python matfigs.py mag ./mag --plots relax --style paper -o relax.pdf
+python matfigs.py mag --plots relax --case alpha=./a --case beta=./b --energy-source OSZICAR --field F -o free.png
+```
+
+每个构型独立绘制离子步能量，按 (本步能量 − 本构型末步能量) × 1000 / 每胞最简式数换算为 meV/f.u.。每胞最简式数取各元素原子总数的最大公约数，同元素分类型先合并，单质按原子。缺陷、分子或非最简化学式请先核对这个定义。各面板纵轴独立，保留负值。不能据此比较构型稳定性或证明力已收敛。仅有一步时只画一个零点。
+
+沿用 mag 扫描，其他构型以目录名标注，用 --case 指定名称和顺序。逐目录优先 OUTCAR 离子汇总，其次 vasprun.xml、OSZICAR，支持 .gz。可用 --energy-source 固定来源，已选文件异常时不会静默换源。组成取自计算输出或同次 POSCAR / CONTCAR，只有 OSZICAR 时需配套结构。--check 列出来源、能量字段、步号、有效点数、末步整胞 eV 和逐点相对值。
+
+默认优先 E0（零展宽外推能量），XML 有完整末电子步修正时用离子自由能加末电子步 E0 与自由能之差。无可用 E0 时可用自由能 F，--field 可显式选择，各构型须使用同一字段。OSZICAR 精度有限，细微变化建议核对 OUTCAR。离子步号重置只取末段，缺步断线，XML 按 calculation 顺序编号。缺末步、组成冲突或选定构型无法读取时会报错，可用 --case 单选有效目录。请核对输入是同类优化计算，方法、采样和收敛条件需自行确认。
+
 ## 光吸收谱
 
 ```sh
@@ -232,9 +247,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.18.0-portable.zip.sha256
-unzip matfigs-v0.18.0-portable.zip
-cd matfigs-v0.18.0-portable
+sha256sum -c matfigs-v0.19.0-portable.zip.sha256
+unzip matfigs-v0.19.0-portable.zip
+cd matfigs-v0.19.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

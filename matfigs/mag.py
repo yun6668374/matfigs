@@ -55,7 +55,7 @@ def _scan(path, recursive, depth=0, parent=None):
     yield from children
 
 
-def discover(root=None, cases=(), recursive=False):
+def discover(root=None, cases=(), recursive=False, *, labels_from_path=False):
     explicit = {}
     for item in cases:
         name, sep, folder = item.partition("=")
@@ -75,6 +75,10 @@ def discover(root=None, cases=(), recursive=False):
         for name, p in _scan(root.resolve(), recursive):
             if p in explicit.values() or (name and name.casefold() in selected):
                 continue
+            if not name and labels_from_path:
+                name = p.parent.name if p != root.resolve() and p.name.lower() in STEPS else p.name
+                if name.casefold() in selected:
+                    continue
             if not name:
                 errors.append(f"未识别候选 {p}，请用 --case 标签={p}")
             elif name in runs:
@@ -86,6 +90,8 @@ def discover(root=None, cases=(), recursive=False):
     if not runs:
         raise ValueError("未发现计算，请提供根目录、--recursive 或 --case 标签=目录")
     order = ("FM", "AFM", "A-AFM", "C-AFM", "G-AFM")
+    if labels_from_path and any(k not in order for k in runs):
+        return runs
     return {**explicit, **{key: runs[key] for key in order if key in runs}}
 
 
@@ -135,9 +141,10 @@ class Run:
         return self.energy / self.units
 
 
-def _outcar(r, stream, projection=None, *, cell=None):
+def _outcar(r, stream, projection=None, *, cell=None, history=None):
     finished = electronic = in_table = False
     iterating = False
+    ionic_step = None
     pots = []
     values = {}
     for line in stream:
@@ -146,17 +153,24 @@ def _outcar(r, stream, projection=None, *, cell=None):
         if projection is not None:
             projection.feed(line)
         if "Iteration " in line and re.search(r"Iteration\s+\d+\s*\(", line):
+            if history is not None:
+                ionic_step = int(re.search(r"Iteration\s+(\d+)", line)[1])
             iterating = True
             electronic = finished = r.relaxed = False
             r.energy = None
             r.moments = []
         if "FREE ENERGIE OF THE ION-ELECTRON SYSTEM" in line:
+            if history is not None:
+                history.append((ionic_step if ionic_step is not None else len(history)+1, {}))
+                ionic_step = None
             iterating = False
             r.energy = None
         if "EDIFF is reached" in line:
             electronic = True
         if "EDIFF was not reached" in line or "EDIFF is not" in line:
-            raise ValueError("电子迭代未收敛")
+            if history is None:
+                raise ValueError("电子迭代未收敛")
+            r.notes.append("电子迭代未收敛")
         if "reached required accuracy" in line:
             r.relaxed = True
         if "General timing" in line:
@@ -176,10 +190,16 @@ def _outcar(r, stream, projection=None, *, cell=None):
             if "POTCAR:" in line:
                 pots.append(" ".join(line.split("POTCAR:")[1].split()))
             continue
+        if history and not iterating and "TOTEN" in line:
+            match = re.search(r"free\s+energy\s+TOTEN\s*=\s*(\S+)", line, re.I)
+            if match:
+                history[-1][1]["F"] = _float(match[1])
         if cell is None and projection is None and "sigma" in line.lower():
             match = re.search(r"energy\s*\(\s*sigma\s*->\s*0\s*\)\s*=\s*(\S+)", line, re.I)
             if match and not iterating:
                 r.energy = _float(match[1])
+                if history:
+                    history[-1][1]["E0"] = r.energy
         if "ions per type" in line:
             r.counts = list(map(int, line.split("=")[1].split()))
         if "TITEL" in line:
@@ -209,7 +229,9 @@ def _outcar(r, stream, projection=None, *, cell=None):
     if not electronic:
         r.notes.append("未见末步电子收敛标志")
     if int(r.params.get("NSW", 0)) > 0 and int(r.params.get("IBRION", -1)) in (1, 2, 3) and not r.relaxed:
-        raise ValueError("结构优化未确认收敛，缺 reached required accuracy")
+        if history is None:
+            raise ValueError("结构优化未确认收敛，缺 reached required accuracy")
+        r.notes.append("结构优化未确认收敛")
 
 
 def _check_steps(r, cycles):
@@ -235,7 +257,7 @@ def _oszicar(r, stream):
     r.notes.append("OSZICAR 精度有限，无法独立确认收敛")
 
 
-def _xml(r, stream, *, cell=None):
+def _xml(r, stream, *, cell=None, history=None):
     cycles = 0
     try:
         for _, node in ET.iterparse(stream):
@@ -266,10 +288,16 @@ def _xml(r, stream, *, cell=None):
                     e = sc.findtext("energy/i[@name='e_0_energy']")
                     if free and f and e:
                         r.energy = _float(free) + (_float(e) - _float(f))
+                if history is not None:
+                    value = node.findtext("energy/i[@name='e_fr_energy']")
+                    history.append((cycles, {"E0": r.energy, "F": _float(value) if value else None}))
                 n = len(steps)
                 node.clear()
     except ET.ParseError as exc:
         raise ValueError(f"XML 不完整 {exc}") from exc
+    if history is not None:
+        r.notes.append("XML 未直接核实收敛，请核对末步")
+        return
     if cycles and n >= int(r.params.get("NELM", 60)):
         raise ValueError("电子步达到 NELM，请核实收敛")
     _check_steps(r, cycles)

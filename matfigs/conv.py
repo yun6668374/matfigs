@@ -1,6 +1,7 @@
 """Read one OSZICAR history without joining independent step sequences."""
 from dataclasses import dataclass
 from pathlib import Path
+import gzip
 import math
 import re
 import sys
@@ -50,7 +51,7 @@ def read_conv(source, mode="auto", field=None, segment=None):
     summaries = {}
     active = None
     interrupted = False
-    with path.open(encoding="utf-8-sig", errors="replace") as stream:
+    with (gzip.open if path.suffix == ".gz" else open)(path, "rt", encoding="utf-8-sig", errors="replace") as stream:
         for line_no, line in enumerate(stream, 1):
             match = _ELECTRON.match(line)
             if match:

@@ -146,6 +146,13 @@ def check(root, launcher):
         (path / "OSZICAR").write_text(f"1 F= -5 E0= {energy}\n")
         (path / "POSCAR").write_text("test\n1\n1 0 0\n0 1 0\n0 0 1\nCo\n2\n")
     mag = ["mag", "--case", "FM=FM", "--case", "AFM=AFM"]
+    relax = [*mag, "--plots", "relax"]
+    assert "2 f.u./cell" in run(*relax, "--check")
+    run(*relax, "-o", "relax.png")
+    run(*relax, "--style", "ppt", "-o", "relax-ppt.png")
+    assert (root / "relax.png").read_bytes() == (root / "relax-ppt.png").read_bytes()
+    run(*relax, "--style", "paper", "-o", "relax.pdf")
+    assert (root / "relax.pdf").read_bytes().startswith(b"%PDF")
     assert "125 meV/f.u." in run(*mag, "--check")
     assert "-125 meV/f.u." in run(*mag, "--reference", "FM", "--check")
     run(*mag, "-o", "mag.png")

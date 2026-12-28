@@ -56,7 +56,7 @@ jobs:
       - name: Extract and test offline without a display or source imports
         run: |
           area=$(mktemp -d)
-          cp *.zip tests/smoke.py tests/test_bands.py tests/test_dos.py tests/test_combo.py tests/test_conv.py tests/test_optics.py tests/test_mag.py tests/test_moments.py tests/test_volume.py tests/test_bonds.py "$area/"
+          cp *.zip tests/smoke.py tests/test_bands.py tests/test_dos.py tests/test_combo.py tests/test_conv.py tests/test_optics.py tests/test_mag.py tests/test_moments.py tests/test_volume.py tests/test_bonds.py tests/test_relax.py "$area/"
           cd "$area"
           sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
             HOME="$area" PATH=/tmp/plot-env/bin:/usr/bin:/bin LANG=C.UTF-8 TAG="$TAG" \
@@ -95,7 +95,7 @@ jobs:
           test "$(sha256sum *.zip | cut -d' ' -f1)" = "$DIGEST"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" *.zip *.zip.sha256 -R "$GITHUB_REPOSITORY" \
-            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 mag --plots bonds，按原子、近邻数或半径比较周期键长与键角。请核对收敛及组成。累计支持普通与全部能带、总态密度、元素与轨道投影、总态与分波组合、能带与总态密度两联、OSZICAR 能量变化、吸收谱、反射谱、四联图、磁构型相对能量、局域磁矩和体积。每次输出 PPT 或 paper 一种风格。提交 $GITHUB_SHA。
+            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 mag --plots relax，按各构型末步归零，单位 meV/f.u.。请核对收敛及组成。累计支持普通与全部能带、总态密度、元素与轨道投影、总态与分波组合、能带与总态密度两联、OSZICAR 能量变化、吸收谱、反射谱、四联图、磁构型相对能量、局域磁矩、体积和周期键长键角。每次输出 PPT 或 paper 一种风格。提交 $GITHUB_SHA。
           从源码安装时在含 pyproject.toml 的目录运行 python -m pip install .，再用 matfigs doctor 自检。离线 ZIP 直接使用下方脚本命令。
           已测 Ubuntu 24.04，无网无显示。运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4。需自备这些依赖，中文字体可选。绘制能带需要与路径匹配的 EIGENVAL，四联图也支持路径 vasprun.xml。自动网格不能替代能带路径。未在实际超算测试，详见包内 README。
           解压并查看帮助
@@ -107,9 +107,9 @@ jobs:
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --check
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots moments --check
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots volume --check
-          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots bonds --center O --neighbor Fe --nearest 2 --check
-          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots bonds --center O --neighbor Fe --nearest 2 --style ppt -o bonds.png
-          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots bonds --center O --neighbor Fe --nearest 2 --style paper -o bonds.pdf
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots relax --check
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots relax --style ppt -o relax.png
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots relax --style paper -o relax.pdf
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots moments --style ppt -o moments.png
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots volume --style ppt -o volume.png
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots moments --style paper -o moments.pdf
@@ -167,7 +167,7 @@ jobs:
           python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- '--component'
           python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- 'moments'
           python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- 'volume'
-          python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- 'bonds'
+          python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- 'relax'
           python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- '--check'
           python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- '--reference'
           python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- '--recursive'
