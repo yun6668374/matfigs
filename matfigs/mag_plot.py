@@ -1,4 +1,4 @@
-"""Single-style comparison of normalized energies."""
+"""Single-style comparison of energies and volumes."""
 import math
 import sys
 import textwrap
@@ -29,7 +29,7 @@ def _header(rows):
             method = "Hybrid"
         if _true(p.get("LDAU", "F")):
             method = (method or "DFT") + " + U"
-            fields = _signature(r)
+            fields = _signature(r, allow_missing_u=True)
             if fields["LDAUTYPE"] == (2,) and "LDAUJ" in fields and "LDAUU" in fields:
                 u = [v-fields["LDAUJ"][el] for el, v in fields["LDAUU"].items()
                      if fields.get("LDAUL", {}).get(el, -1) >= 0]
@@ -43,20 +43,61 @@ def _number(x):
     return f"{x:.2f}" if x == 0 or .01 <= abs(x) < 10000 else f"{x:.3g}"
 
 
+def _volume_caption(rows, ref, cn, relaxed):
+    fu = rows[0].normalized
+    axis = ("每化学式单元体积" if fu else "超胞体积") if cn else ("Volume per formula unit" if fu else "Cell volume")
+    unit = "Å³/f.u." if fu else "Å³"
+    title = (("弛豫后的" if relaxed else "末步") + axis if cn else
+             axis + (" after relaxation" if relaxed else " at final step"))
+    atoms = sum(rows[0].counts)
+    if fu:
+        note = "按各胞化学式单元数归一化。" if cn else "Normalized per formula unit. "
+    else:
+        note = f"每个超胞含 {atoms} 个原子。" if cn else f"{atoms} atoms per cell. "
+    a = next(r for r in rows if r.name == ref)
+    b = rows[-1] if rows[-1] != a else rows[0]
+    if len(rows) > 1 and len(a.name) + len(b.name) < 48:
+        d = 0 if math.isclose(b.value, a.value, rel_tol=1e-12) else b.value - a.value
+        diff = f"{_number(abs(d))} {unit}"
+        pct = f"{_number(abs(d/a.value)*100)}%"
+        if cn:
+            note += (f"{b.name} 的体积比 {a.name} {'小' if d < 0 else '大'} {diff}，差幅为 {pct}。"
+                     if d else f"{b.name} 与 {a.name} 体积相同。")
+        else:
+            sign = "−" if d < 0 else "+"
+            note += f"{b.name} vs {a.name}: {sign}{diff} ({sign}{pct})."
+    return title, note
+
+
 def figure(rows, paper, cn, reference=None, page=None):
-    ref = reference or next(r.name for r in rows if r.delta == 0)
+    from .volume import Volume
+    volume = isinstance(rows[0], Volume)
+    ref = reference or (rows[0].name if volume else next(r.name for r in rows if r.delta == 0))
     n = len(rows)
-    vals = [r.delta for r in rows]
+    vals = [r.value if volume else r.delta for r in rows]
     low, high = min(vals), max(vals)
     span = high-low or 1
     limits = (low-.18*span if low else 0, high+.176*span if high or not low else .16*span)
+    if volume:
+        span = max(high-low, high * .0001)
+        if high-low < high * 1e-10:
+            span = high * .08
+        limits = (low-.19*span, high+.215*span)
+    numbers = [_number(v) for v in vals]
+    if volume and len(set(numbers)) < len(set(vals)) and high-low > high * 1e-10:
+        for precision in range(3, 10):
+            numbers = [f"{v:.{precision}f}" if .01 <= v < 10000 else f"{v:.{precision}g}" for v in vals]
+            if len(set(numbers)) == len(set(vals)):
+                break
     per = min(n, 8 if paper else 7)
     labels = [textwrap.fill(r.name, 12, break_on_hyphens=False) for r in rows]
     lines = max(s.count("\n")+1 for s in labels)
-    if max(map(len, labels)) > 8 or max(len(_number(x)) for x in vals) > 7:
+    if max(map(len, labels)) > 8 or max(map(len, numbers)) > 7:
         per = min(per, 4)
+    if volume and max(map(len, numbers)) > 10:
+        per = min(per, 3)
     panels = math.ceil(n/per)
-    width = (85 if n <= 4 and max(map(len, labels)) <= 6 and max(len(_number(x)) for x in vals) <= 6 else 180)/25.4 if paper else 11
+    width = (85 if n <= 4 and max(map(len, labels)) <= 6 and max(map(len, numbers)) <= 6 else 180)/25.4 if paper else 11
     panel = (2.36 if paper else 4.5) + (lines-1)*(.15 if paper else .29)
     top = .26 if paper else 1.28
     bottom = .07 if paper else .62
@@ -64,20 +105,23 @@ def figure(rows, paper, cn, reference=None, page=None):
     fig = Figure(figsize=(width, height))
     if not paper:
         relaxed = all(r.relaxed for r in rows)
-        title = (("磁构型弛豫后的相对能量" if relaxed else "磁构型相对能量") if cn else
-                 ("Relative energies after relaxation" if relaxed else "Relative energies of magnetic configurations"))
-        if cn and 1 < n < 10:
-            title = "一二三四五六七八九"[n-1] + "种" + title
-        note = f"以 {ref} 为零点。" if cn else f"Reference: {ref}. "
-        if relaxed:
-            note += "各构型分别弛豫，" if cn else "Individually relaxed. "
-        note += "取末步 E₀。" if cn else "Final E₀. "
-        if len({r.units for r in rows}) == 1:
-            atoms, units = sum(rows[0].counts), rows[0].units
-            note += (f"每个 {atoms} 原子胞含 {units} 个化学式单元。" if cn else
-                     f"{atoms} atoms and {units} f.u. per cell.")
+        if volume:
+            title, note = _volume_caption(rows, ref, cn, relaxed)
         else:
-            note += "按各胞化学式单元数归一化。" if cn else "Normalized by formula units per cell."
+            title = (("磁构型弛豫后的相对能量" if relaxed else "磁构型相对能量") if cn else
+                     ("Relative energies after relaxation" if relaxed else "Relative energies of magnetic configurations"))
+            if cn and 1 < n < 10:
+                title = "一二三四五六七八九"[n-1] + "种" + title
+            note = f"以 {ref} 为零点。" if cn else f"Reference: {ref}. "
+            if relaxed:
+                note += "各构型分别弛豫，" if cn else "Individually relaxed. "
+            note += "取末步 E₀。" if cn else "Final E₀. "
+            if len({r.units for r in rows}) == 1:
+                atoms, units = sum(rows[0].counts), rows[0].units
+                note += (f"每个 {atoms} 原子胞含 {units} 个化学式单元。" if cn else
+                         f"{atoms} atoms and {units} f.u. per cell.")
+            else:
+                note += "按各胞化学式单元数归一化。" if cn else "Normalized by formula units per cell."
         fig.text(.065, 1-.365/height, _header(rows), va="center", weight="bold", size=11, color="#008475")
         if page:
             fig.text(.935, 1-.365/height, page, va="center", ha="right", size=10, color=GRAY)
@@ -94,10 +138,14 @@ def figure(rows, paper, cn, reference=None, page=None):
             left += .24 / width
         ax = fig.add_axes([left, y, (.97 if paper else .945)-left, h/height])
         ax.set(xlim=(-.6, count-.4), ylim=limits)
-        ax.set_ylabel(("相对能量" if cn else "Relative energy") + " (meV/f.u.)",
+        ylabel = ("相对能量" if cn else "Relative energy") + " (meV/f.u.)"
+        if volume:
+            ylabel = (("体积" if cn else "Volume") + " (Å³/f.u.)" if rows[0].normalized else
+                      ("超胞体积" if cn else "Cell volume") + " (Å³)")
+        ax.set_ylabel(ylabel,
                       size=9 if paper else 12, weight="bold" if paper else "normal",
                       color="black" if paper else INK, labelpad=4 if paper else 10)
-        ax.yaxis.set_major_locator(MaxNLocator(5, steps=[1, 2, 2.5, 5, 10]))
+        ax.yaxis.set_major_locator(MaxNLocator(6 if volume else 5, steps=[1, 2, 2.5, 5, 10]))
         ax.ticklabel_format(axis="y", style="sci", scilimits=(-3, 4), useOffset=False)
         ax.yaxis.get_offset_text().set_size(7 if paper else 10)
         ax.set_xticks(range(count), labels[start:start+count])
@@ -109,18 +157,29 @@ def figure(rows, paper, cn, reference=None, page=None):
             ax.spines[:].set_linewidth(1)
             gradient = np.linspace([255, 255, 246], [255, 245, 138], 256)[:, None, :]/255
             ax.imshow(gradient, aspect="auto", extent=(*ax.get_xlim(), *limits), zorder=-1)
-            ax.text(1, 1.035, "Ref. " + ref, transform=ax.transAxes, ha="right", va="bottom",
-                    size=min(7, 135/(len(ref)+5)), parse_math=False)
+            if not volume:
+                ax.text(1, 1.035, "Ref. " + ref, transform=ax.transAxes, ha="right", va="bottom",
+                        size=min(7, 135/(len(ref)+5)), parse_math=False)
         else:
             ax.tick_params(length=0, labelsize=12, pad=8, colors=GRAY)
             ax.tick_params(axis="x", colors=INK)
             ax.spines[:].set_visible(False)
             ax.grid(axis="y", color="#DCE5EA", lw=.7)
             ax.set_axisbelow(True)
-        if low:
+            if volume:
+                ax.spines["bottom"].set_visible(True)
+                ax.spines["bottom"].set_color("#DCE5EA")
+        if low and not volume:
             ax.axhline(0, color="black" if paper else GRAY, lw=.65, ls="--")
         for i, r in enumerate(group):
             color = COLORS.get(r.name, mpl.colormaps["tab20"](((start+i)*2 % 20)/20))
+            if volume:
+                ax.plot(i, r.value, "o", ms=7 if paper else 13.5, color=color, mew=0)
+                ax.annotate(numbers[start+i], (i, r.value), xytext=(0, 6 if paper else 11),
+                            textcoords="offset points", va="bottom", ha="center",
+                            size=8 if paper else (15 if per <= 4 else 12),
+                            color="black" if paper else color, weight="bold")
+                continue
             v = r.delta
             if v:
                 ax.bar(i, v, width=.54, color=color)

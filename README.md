@@ -55,6 +55,21 @@ python matfigs.py mag --case spiral=./run1 --plots moments --sites 3-5,1 --compo
 
 跨构型要求相同的原子编号与元素序列。程序检查已知方法、投影方式、势和方向基底冲突，并用 POSCAR Direct 坐标检查明显换序。缺坐标或坐标改变时须人工复核对应关系。不会自动匹配重排、旋转或不同超胞。请核实缺失的计算设置、球半径与采样。
 
+## 末步晶胞体积
+
+~~~sh
+python matfigs.py mag ./mag --plots volume --check
+python matfigs.py mag ./mag --plots volume --style ppt -o volume.png
+python matfigs.py mag ./mag --plots volume --style paper -o volume.pdf
+python matfigs.py mag --case stripe=./run1 --case spiral=./run2 --plots volume --volume-unit fu -o normalized.png
+~~~
+
+按 CONTCAR、OUTCAR 末组 direct lattice vectors、vasprun.xml 的 finalpos 或末步 calculation 顺序取晶格，支持 .gz。按三个晶格矢量的行列式绝对值计算 Å³，核对同目录可用末步晶格和打印体积。CONTCAR 支持单倍率、负目标体积和三个正的分量倍率。POSCAR 仅辅助确认组成。仅有初始晶格或打印体积无法作图。请将同一次计算的结果放在一起，等体积但基矢不同也会报冲突。
+
+--check 同时列出整胞和最简化学式单元体积。按元素合计原子数后取最大公约数作为单元数，单质按每原子计。不同最简组成不能直接比较。单元数相同时默认画整胞（--volume-unit cell），不同时自动按每化学式单元（--volume-unit fu）比较并拒绝强制整胞。构型顺序遵循 mag，PPT 默认比较末项相对首项的百分变化，--reference 指定分母，基准为末项时改用首项与之比较。标签过长时省略差值脚注。
+
+仅 CONTCAR 可绘制末步快照，不能证明弛豫收敛。请核实计算方法、赝势、U、采样、固定晶格约束和收敛状态。构型名取自目录或 --case。缺陷、分子晶体等请先核实最简式是否符合所需归一化定义。
+
 ## 光吸收谱
 
 ```sh
@@ -202,9 +217,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.16.0-portable.zip.sha256
-unzip matfigs-v0.16.0-portable.zip
-cd matfigs-v0.16.0-portable
+sha256sum -c matfigs-v0.17.0-portable.zip.sha256
+unzip matfigs-v0.17.0-portable.zip
+cd matfigs-v0.17.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

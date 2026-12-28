@@ -165,6 +165,16 @@ def check(root, launcher):
     assert (root / "moments.png").read_bytes() == (root / "moments-ppt.png").read_bytes()
     run(*moments, "--style", "paper", "-o", "moments.pdf")
     assert (root / "moments.pdf").read_bytes().startswith(b"%PDF")
+    volume = [*mag, "--plots", "volume"]
+    run(*volume, "--check", ok=False)
+    for name in ("FM", "AFM"):
+        (root / name / "CONTCAR").write_text("test\n2\n1 0 0\n0 1 0\n0 0 1\nCo\n2\nDirect\n0 0 0\n.5 .5 .5\n")
+    assert "4 Å³/f.u." in run(*volume, "--check")
+    run(*volume, "-o", "cell.png")
+    run(*volume, "--style", "ppt", "-o", "cell-ppt.png")
+    assert (root / "cell.png").read_bytes() == (root / "cell-ppt.png").read_bytes()
+    run(*volume, "--volume-unit", "fu", "--style", "paper", "-o", "fu.pdf")
+    assert (root / "fu.pdf").read_bytes().startswith(b"%PDF")
     print("Smoke tests passed")
 
 

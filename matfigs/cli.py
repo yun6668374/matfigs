@@ -126,13 +126,14 @@ def main():
     optics.add_argument("--plane-axis", choices=list("xyz"), help="斜入射面内切向轴，该轴对应 p，另一横轴对应 s")
     optics.add_argument("--style", action="append", choices=("ppt", "paper"), help="默认 ppt")
     optics.add_argument("-o", "--output", required=True, type=Path, help="新 PNG 或 PDF")
-    mag = commands.add_parser("mag", help="磁构型相对能量或末步局域磁矩", allow_abbrev=False,
+    mag = commands.add_parser("mag", help="磁构型相对能量、末步局域磁矩或体积", allow_abbrev=False,
                               epilog="示例：%(prog)s ./mag --check 或 %(prog)s --case x=./a --case y=./b -o compare.png")
     mag.add_argument("source", nargs="?", type=Path, help="计算根目录")
     mag.add_argument("--recursive", action="store_true", help="递归查找")
     mag.add_argument("--case", action="append", default=[], help="标签=计算目录，可重复")
-    mag.add_argument("--reference", help="零点构型标签，默认取每化学式单元最低能量")
-    mag.add_argument("--plots", choices=["energy", "moments"], default="energy")
+    mag.add_argument("--reference", help="能量零点或体积差基准，分别默认最低能量或首项")
+    mag.add_argument("--plots", choices=["energy", "moments", "volume"], default="energy")
+    mag.add_argument("--volume-unit", choices=["cell", "fu"], help="同大小默认整胞，不同大小默认每化学式单元")
     select = mag.add_mutually_exclusive_group()
     select.add_argument("--elements", help="磁矩元素，如 Ni,O")
     select.add_argument("--sites", help="磁矩全局原子编号，如 5-8,2")
@@ -162,6 +163,8 @@ def main():
         if args.command == "mag":
             from matfigs.mag import compare, discover
             runs = discover(source, args.case, args.recursive)
+            if args.volume_unit and args.plots != "volume":
+                raise ValueError("--volume-unit 需要 --plots volume")
             if args.plots == "moments":
                 from matfigs.moments import read_moments, moment_figure
                 if args.reference is not None:
@@ -174,7 +177,11 @@ def main():
                 return
             if any(v is not None for v in (args.elements, args.sites, args.component)):
                 raise ValueError("位点和分量筛选需要 --plots moments")
-            rows = compare(runs, args.reference)
+            if args.plots == "volume":
+                from matfigs.volume import volumes
+                rows = volumes(runs, args.volume_unit, args.reference)
+            else:
+                rows = compare(runs, args.reference)
             if not args.check:
                 from matfigs.mag_plot import render_mag
                 render_mag(rows, args.output, style, args.reference, args.page)

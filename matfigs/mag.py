@@ -135,12 +135,14 @@ class Run:
         return self.energy / self.units
 
 
-def _outcar(r, stream, projection=None):
+def _outcar(r, stream, projection=None, *, cell=None):
     finished = electronic = in_table = False
     iterating = False
     pots = []
     values = {}
     for line in stream:
+        if cell is not None:
+            cell.feed(line)
         if projection is not None:
             projection.feed(line)
         if "Iteration " in line and re.search(r"Iteration\s+\d+\s*\(", line):
@@ -174,7 +176,7 @@ def _outcar(r, stream, projection=None):
             if "POTCAR:" in line:
                 pots.append(" ".join(line.split("POTCAR:")[1].split()))
             continue
-        if projection is None and "sigma" in line.lower():
+        if cell is None and projection is None and "sigma" in line.lower():
             match = re.search(r"energy\s*\(\s*sigma\s*->\s*0\s*\)\s*=\s*(\S+)", line, re.I)
             if match and not iterating:
                 r.energy = _float(match[1])
@@ -233,10 +235,13 @@ def _oszicar(r, stream):
     r.notes.append("OSZICAR 精度有限，无法独立确认收敛")
 
 
-def _xml(r, stream):
+def _xml(r, stream, *, cell=None):
     cycles = 0
     try:
         for _, node in ET.iterparse(stream):
+            if cell is not None and (node.tag == "calculation" or
+                                     (node.tag == "structure" and node.get("name") == "finalpos")):
+                cell.xml(node)
             if node.tag in ("incar", "parameters"):
                 for item in node.iter():
                     key = item.get("name")
@@ -252,9 +257,9 @@ def _xml(r, stream):
                 cycles += 1
                 steps = node.findall("scstep")
                 last = node.findtext("energy/i[@name='e_0_energy']")
-                r.energy = _float(last) if last else None
+                r.energy = _float(last) if last and cell is None else None
                 # Some VASP versions store the entropy correction in the ionic E0 field.
-                if steps:
+                if steps and cell is None:
                     free = node.findtext("energy/i[@name='e_fr_energy']")
                     sc = steps[-1]
                     f = sc.findtext("energy/i[@name='e_fr_energy']")
@@ -310,6 +315,11 @@ def _read(name, path):
         reader(r, stream)
     if r.energy is None:
         raise ValueError(f"{p.name} 缺末步 E0 或已截断")
+    return _metadata(r)
+
+
+def _metadata(r, *, by_site=False):
+    path = r.path
     k = _file(path, "KPOINTS")
     if k:
         with _open(k) as stream:
@@ -326,7 +336,7 @@ def _read(name, path):
         if pot:
             with _open(pot) as stream:
                 r.potentials = [" ".join(line.partition("=")[2].split()) for line in stream if "TITEL" in line]
-    _composition(r)
+    _composition(r, by_site=by_site)
     if r.potentials:
         if [v.split()[1].split("_")[0] for v in r.potentials] != r.elements:
             raise ValueError(f"赝势与元素不匹配 {r.potentials} / {r.elements}")
