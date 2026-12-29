@@ -241,10 +241,13 @@ def check(root, launcher):
         folder.mkdir(parents=True)
         (folder / "OUTCAR").write_text(
             "direct lattice vectors\n2 0 0\n0 3 0\n0 0 4\n"
-            f"p[ion]=(0 0 0)\np[elc]=(0 0 {d})\n")
+            f"p[ion]=(0 0 0)\np[elc]=(0 0 {d})\n"
+            f"ions per type = 2 4\nenergy(sigma->0) = {d*d}\n")
     opts = ("polar", polar, "--axis", "0", "0", "1")
     assert "40.054415850" in run(*opts, "-o", "polar.png")
     run(*opts, "--style", "paper", "-o", "polar.pdf")
+    assert "180.000000000" in run(*opts, "--plot", "energy", "-o", "relation.png")
+    run(*opts, "--plot", "energy", "--style", "paper", "-o", "relation.pdf")
     run(*opts, "--style", "ppt", "--style", "paper", "--check", ok=False)
     print("Smoke tests passed")
 

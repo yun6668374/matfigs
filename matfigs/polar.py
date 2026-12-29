@@ -188,3 +188,67 @@ def report(p):
     for i, v in enumerate(p.x):
         print(f"{v:g} {p.dipoles[i]} {p.raw[i]:.9f} {p.raw[i]-p.raw[p.ref]:.9f} "
               f"{p.shift[i]} {p.y[i]:.9f} {p.files[i]}")
+
+
+def point_energy(file):
+    """Keep only the last ionic step, excluding electronic iteration energies."""
+    opener = gzip.open if file.suffix == ".gz" else open
+    counts = None
+    energies = {}
+    berry = False
+    with opener(file, "rt", errors="replace") as stream:
+        for line in stream:
+            if "ions per type" in line and "=" in line:
+                counts = list(map(int, line.split("=")[1].split()))
+            if "Iteration" in line and re.search(r"Iteration\s+\d+\(\s*1\s*\)", line):
+                berry = False
+                energies.clear()
+            if "p[ion]" in line:
+                berry = True
+                energies.clear()
+            if "FREE ENERGIE OF THE ION-ELECTRON" in line:
+                energies.clear()
+            if not berry or "=" not in line:
+                continue
+            if re.search(r"free\s+energy\s+TOTEN\s*=", line):
+                energies.clear()
+            for key, pattern in (("free", r"free\s+energy\s+TOTEN"),
+                                 ("sigma", r"energy\s*\(sigma->0\)"),
+                                 ("without", r"energy\s+without\s+entropy")):
+                match = re.search(pattern + r"\s*=\s*(\S+)", line)
+                if match:
+                    try:
+                        value = float(match[1].upper().replace("D", "E"))
+                    except ValueError:
+                        continue
+                    if math.isfinite(value):
+                        energies[key] = value
+    return energies, counts
+
+
+def energy_path(p, kind, units, reference):
+    rows = [point_energy(file) for file in p.files]
+    if kind is None:
+        kind = next((k for k in ("sigma", "without", "free")
+                     if all(k in row for row, _ in rows)), None)
+    for file, (row, counts) in zip(p.files, rows):
+        if kind not in row:
+            raise ValueError(f"{file} 最后 Berry 步缺少路径共用能量 {kind}，检测到 {list(row)}，请检查 OUTCAR")
+        if units is None and (not counts or min(counts) <= 0):
+            raise ValueError(f"{file} 缺少有效 ions per type，请指定 --formula-units")
+    n = units if units is not None else math.gcd(*rows[0][1])
+    if n <= 0 or any(c and any(v % n for v in c) for _, c in rows):
+        raise ValueError("--formula-units 应为正整数且整除各类型离子数")
+    raw = np.array([row[kind] for row, _ in rows])
+    if reference is not None and reference not in p.x:
+        raise ValueError(f"能量参考态 {reference}% 未采样")
+    zero = raw.argmin() if reference is None else list(p.x).index(reference)
+    y = (raw - raw[zero]) * (1000 / n)
+    print(f"{kind} eV/cell，{n} f.u./cell，能量零点 {p.x[zero]:g}%")
+    if not np.allclose(p.x + p.x[::-1], 2*p.x[p.ref], rtol=0, atol=1e-9):
+        print("相对极化参考态采样不对称，保留原点列")
+    print("畸变% ΔP(μC/cm²) E(eV/cell) ΔE(meV/f.u.)")
+    for x, pol, e, de in zip(p.x, p.y, raw, y):
+        print(f"{x:g} {pol:.9f} {e:.12g} {de:.9f}")
+    print(f"末端减首端 {y[-1]-y[0]:.9g} meV/f.u.")
+    return y

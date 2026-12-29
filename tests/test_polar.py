@@ -26,6 +26,49 @@ class PolarTests(unittest.TestCase):
     def read(self, axis=(0, 1, 0), **kw):
         return analyze(self.root, axis, 7, **kw)
 
+    def test_energy_path(self):
+        from matfigs.polar import energy_path
+        from matfigs.polar_plot import figure
+        for f, e in zip(self.read().files, [2, 3, 1, 4]):
+            with f.open("a") as out:
+                out.write(f"ions per type = 3 6\nfree energy TOTEN = -{e}D0 eV\n")
+        path = self.read()
+        y = energy_path(path, "free", None, None)
+        np.testing.assert_allclose(y, np.array([2, 1, 3, 0])*1000/3)
+        for paper in [False, True]:
+            line = figure(path, paper, False, energy=y).axes[0].lines[-1]
+            np.testing.assert_allclose(line.get_xdata(), path.y)
+            np.testing.assert_allclose(line.get_ydata(), y)
+        np.testing.assert_allclose(energy_path(path, "free", 1, 7), [1000, 0, 2000, -1000])
+        with self.assertRaises(ValueError):
+            energy_path(path, "sigma", None, None)
+        with path.files[-1].open("a") as out:
+            out.write("FREE ENERGIE OF THE ION-ELECTRON SYSTEM (eV)\n")
+        with self.assertRaises(ValueError):
+            energy_path(path, "free", None, None)
+
+    def test_energy_compressed_flat(self):
+        import gzip
+        from matfigs.polar import energy_path
+        from matfigs.polar_plot import figure
+        points = []
+        for x, file in zip(self.read().x, self.read().files):
+            target = file.with_suffix(".gz")
+            with gzip.open(target, "wt") as stream:
+                stream.write(file.read_text() + "energy without entropy= -10.0\n")
+            points.append((x, target))
+        path = self.read(points=points)
+        with self.assertRaisesRegex(ValueError, "formula-units"):
+            energy_path(path, None, None, None)
+        with self.assertRaisesRegex(ValueError, "缺少预期"):
+            self.read(points=points, expect=[7, 9])
+        y = energy_path(path, None, 2, None)
+        np.testing.assert_array_equal(y, np.zeros(4))
+        for paper in [True, False]:
+            ax = figure(path, paper, False, energy=y).axes[0]
+            self.assertLess(ax.get_ylim()[0], 0)
+            self.assertGreater(ax.get_ylim()[1], 0)
+
     def test_oblique(self):
         p = self.read()
         np.testing.assert_allclose(p.y, np.array([-.2, 0, -.2, -.55])*p.quantum)

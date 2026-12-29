@@ -364,9 +364,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.23.0-portable.zip.sha256
-unzip matfigs-v0.23.0-portable.zip
-cd matfigs-v0.23.0-portable
+sha256sum -c matfigs-v0.24.0-portable.zip.sha256
+unzip matfigs-v0.24.0-portable.zip
+cd matfigs-v0.24.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help
@@ -522,3 +522,15 @@ matfigs doctor
 
 
 本工具为独立开发的开源项目，与 VASP Software GmbH 无关；VASP 是其商标。本工具不包含 VASP 代码或赝势文件（POTCAR），仅读取用户自己的计算输出。
+
+### 相对能量与连续分支极化
+
+```bash
+python matfigs.py polar runs --plot energy --axis 0 0 1 --expect -30 0 15 70 --check
+python matfigs.py polar runs --plot energy --axis 0 0 1 --style ppt -o relation.png
+python matfigs.py polar runs --plot energy --axis 0 0 1 --style paper -o relation.pdf
+```
+
+沿用上面的固定晶胞 Berry 路径。每个结构取同一 OUTCAR 或 OUTCAR.gz 最后一次 p[ion]、p[elc] 和对应步的能量汇总。按畸变排序连接计算点，保留折返与端点差，不拟合或外推。用 --expect 列出应有点才能确证缺点，非对称采样会提示。请确认路径绝缘、各步收敛、赝势、截断能、k 网格和展宽等设置一致。
+
+全路径依次优先选共同可用的 sigma（energy(sigma->0)）、without（energy without entropy）、free（TOTEN），可用 --energy-kind 指定其一。--reference 指定极化零点，默认 0%。能量默认减去采样最低值，可用 --energy-reference 指定已采样畸变百分数。差值乘 1000 再除以每胞化学式单元数，得 meV/f.u.。默认按 ions per type 最大公约数约简，缺失或需不同化学式口径时用 --formula-units 指定正整数。请核对分类型计数能否代表化学组成。

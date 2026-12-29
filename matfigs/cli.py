@@ -268,6 +268,10 @@ def main():
     polar.add_argument("--point", action="append", nargs=2, metavar=("PERCENT", "PATH"),
                        help="逐点指定畸变百分数和目录或输出文件")
     polar.add_argument("--expect", type=float, nargs="+", help="检查应有的畸变百分数")
+    polar.add_argument("--plot", choices=["polarization", "energy"], default="polarization")
+    polar.add_argument("--energy-kind", choices=["sigma", "free", "without"])
+    polar.add_argument("--energy-reference", type=float, help="能量零点畸变百分数，默认采样最低能")
+    polar.add_argument("--formula-units", type=int, help="每胞化学式单元数，默认按离子数最大公约数")
     polar.add_argument("--label", help="PPT 页眉")
     polar.add_argument("--style", action="append", choices=["ppt", "paper"])
     dest = polar.add_mutually_exclusive_group(required=True)
@@ -294,9 +298,15 @@ def main():
             from .polar import analyze, report
             path = analyze(source, args.axis, args.reference, args.point, args.expect)
             report(path)
+            energy = None
+            if args.plot == "energy":
+                from .polar import energy_path
+                energy = energy_path(path, args.energy_kind, args.formula_units, args.energy_reference)
+            elif any(v is not None for v in (args.energy_kind, args.formula_units, args.energy_reference)):
+                raise ValueError("能量参数仅用于 polar --plot energy")
             if args.output:
                 from .polar_plot import render
-                render(path, args.output, style, args.label)
+                render(path, args.output, style, args.label, energy)
             return
         if args.command == "energy":
             if args.mag_reference is not None and not args.mag_dir:
