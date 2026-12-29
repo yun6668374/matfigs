@@ -204,6 +204,9 @@ def _outcar(r, stream, projection=None, *, cell=None, history=None):
             r.counts = list(map(int, line.split("=")[1].split()))
         if "TITEL" in line:
             r.potentials.append(" ".join(line.split("=")[1].split()))
+        # Boxed VASP warnings quote suggested parameters, not active settings.
+        if line.lstrip().startswith("|"):
+            continue
         for key, val in re.findall(r"\b([A-Z][A-Z0-9_]*)\s*=\s*([^;!#\n]+)", line):
             if key in KEYS and val.strip():
                 values[key] = val.strip() if key in ("LDAUU", "LDAUJ", "LDAUL", "MAGMOM") else val.split()[0]

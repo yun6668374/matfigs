@@ -71,11 +71,27 @@ def _volume_caption(rows, ref, cn, relaxed):
 
 def figure(rows, paper, cn, reference=None, page=None):
     from .volume import Volume
+    from .energy import Bar
+    table = isinstance(rows[0], Bar)
     volume = isinstance(rows[0], Volume)
+    if table:
+        first = rows[0]
+        quantity = {"relative": ("相对能量", "Relative energy"), "total": ("总能量", "Total energy"),
+                    "formation": ("形成能", "Formation energy")}[first.kind][not cn]
+        reference = first.ref or ("原始总能，未扣除参考能" if cn else "As supplied")
+        formulas = {r.formula for r in rows}
+        formula = first.formula if len(formulas) == 1 else ""
+        if "." not in formula:
+            formula = formula.translate(str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉"))
+        header = "    /    ".join(filter(None, (formula, first.method)))
+        caption = (("参考  " if cn else "Ref. ") if first.ref else "") + reference
     ref = reference or (rows[0].name if volume else next(r.name for r in rows if r.delta == 0))
     n = len(rows)
     vals = [r.value if volume else r.delta for r in rows]
     low, high = min(vals), max(vals)
+    if table:
+        low, high = min(0, low), max(0, high)
+    mixed = table and low < 0 < high
     span = high-low or 1
     limits = (low-.18*span if low else 0, high+.176*span if high or not low else .16*span)
     if volume:
@@ -89,21 +105,52 @@ def figure(rows, paper, cn, reference=None, page=None):
             numbers = [f"{v:.{precision}f}" if .01 <= v < 10000 else f"{v:.{precision}g}" for v in vals]
             if len(set(numbers)) == len(set(vals)):
                 break
+    if table:
+        for p in range(3 if mixed else 2, 17):
+            numbers = [format(v, ("+" if mixed and v else "") + f".{p}" +
+                              ("g" if v and (abs(v) < .01 or abs(v) >= 10000) else "f")) for v in vals]
+            if len(set(numbers)) == len(set(vals)):
+                break
     per = min(n, 8 if paper else 7)
     labels = [textwrap.fill(r.name, 12, break_on_hyphens=False) for r in rows]
+    if table and len(formulas) > 1:
+        labels = [s + ("\n" + textwrap.fill(r.formula, 12) if r.formula and r.name != r.formula else "")
+                  for s, r in zip(labels, rows)]
     lines = max(s.count("\n")+1 for s in labels)
     if max(map(len, labels)) > 8 or max(map(len, numbers)) > 7:
         per = min(per, 4)
-    if volume and max(map(len, numbers)) > 10:
+    if (volume or table) and max(map(len, numbers)) > 10:
         per = min(per, 3)
+    if table and max(map(len, numbers)) > 13:
+        per = min(per, 2)
     panels = math.ceil(n/per)
     width = (85 if n <= 4 and max(map(len, labels)) <= 6 and max(map(len, numbers)) <= 6 else 180)/25.4 if paper else 11
     panel = (2.36 if paper else 4.5) + (lines-1)*(.15 if paper else .29)
     top = .26 if paper else 1.28
+    if table:
+        if paper and (len(caption) + len(header) > 26 or max(map(len, labels)) > 6):
+            width = 180/25.4
+        wrap = 58 if paper else 62
+        banner = textwrap.fill("    /    ".join(filter(None, (header, caption))), wrap)
+        if paper:
+            top += .14 * banner.count("\n")
+        else:
+            header = textwrap.fill(header, wrap)
+            caption = textwrap.fill(caption, wrap)
+            top += .23 * header.count("\n")
     bottom = .07 if paper else .62
+    if table and not paper:
+        bottom += .22 * caption.count("\n")
     height = top + panels*panel + bottom
     fig = Figure(figsize=(width, height))
-    if not paper:
+    if table:
+        if paper:
+            fig.text(.97, 1-.045/height, banner, ha="right", va="top", size=7, parse_math=False)
+        else:
+            fig.text(.065, 1-.29/height, header, va="top", size=11, color="#008475", weight="bold", parse_math=False)
+            fig.text(.065, 1-(top-.335)/height, quantity, va="center", weight="bold", size=22, color=INK)
+            fig.text(.065, .22/height, caption, va="bottom", size=10.5, color=GRAY, parse_math=False)
+    elif not paper:
         relaxed = all(r.relaxed for r in rows)
         if volume:
             title, note = _volume_caption(rows, ref, cn, relaxed)
@@ -142,10 +189,12 @@ def figure(rows, paper, cn, reference=None, page=None):
         if volume:
             ylabel = (("体积" if cn else "Volume") + " (Å³/f.u.)" if rows[0].normalized else
                       ("超胞体积" if cn else "Cell volume") + " (Å³)")
+        if table:
+            ylabel = f"{quantity} ({first.unit})"
         ax.set_ylabel(ylabel,
                       size=9 if paper else 12, weight="bold" if paper else "normal",
                       color="black" if paper else INK, labelpad=4 if paper else 10)
-        ax.yaxis.set_major_locator(MaxNLocator(6 if volume else 5, steps=[1, 2, 2.5, 5, 10]))
+        ax.yaxis.set_major_locator(MaxNLocator(7 if table else 6 if volume else 5, steps=[1, 2, 2.5, 5, 10]))
         ax.ticklabel_format(axis="y", style="sci", scilimits=(-3, 4), useOffset=False)
         ax.yaxis.get_offset_text().set_size(7 if paper else 10)
         ax.set_xticks(range(count), labels[start:start+count])
@@ -157,7 +206,7 @@ def figure(rows, paper, cn, reference=None, page=None):
             ax.spines[:].set_linewidth(1)
             gradient = np.linspace([255, 255, 246], [255, 245, 138], 256)[:, None, :]/255
             ax.imshow(gradient, aspect="auto", extent=(*ax.get_xlim(), *limits), zorder=-1)
-            if not volume:
+            if not volume and not table:
                 ax.text(1, 1.035, "Ref. " + ref, transform=ax.transAxes, ha="right", va="bottom",
                         size=min(7, 135/(len(ref)+5)), parse_math=False)
         else:
@@ -170,7 +219,7 @@ def figure(rows, paper, cn, reference=None, page=None):
                 ax.spines["bottom"].set_visible(True)
                 ax.spines["bottom"].set_color("#DCE5EA")
         if low and not volume:
-            ax.axhline(0, color="black" if paper else GRAY, lw=.65, ls="--")
+            ax.axhline(0, color="black" if paper else GRAY, lw=1 if mixed and not paper else .65, ls="-" if mixed and not paper else "--")
         for i, r in enumerate(group):
             color = COLORS.get(r.name, mpl.colormaps["tab20"](((start+i)*2 % 20)/20))
             if volume:
@@ -181,15 +230,19 @@ def figure(rows, paper, cn, reference=None, page=None):
                             color="black" if paper else color, weight="bold")
                 continue
             v = r.delta
+            if table:
+                color = ("#BE5129" if v > 0 else "#126A96") if mixed else list(COLORS.values())[(start+i) % 4]
+                if not v:
+                    color = "#008475"
             if v:
                 ax.bar(i, v, width=.54, color=color)
             else:
                 ax.plot([i-.27, i+.27], [0, 0], lw=2 if paper else 4, color=color,
                         solid_capstyle="butt", clip_on=False, zorder=4)
-            offset = 3 if paper else 4
-            ax.annotate(_number(v), (i, v), xytext=(0, offset if v >= 0 else -offset),
+            offset = 3 if paper else (7 if table else 4)
+            ax.annotate(numbers[start+i], (i, v), xytext=(0, offset if v >= 0 else -offset),
                         textcoords="offset points", va="bottom" if v >= 0 else "top",
-                        ha="center", color="black" if paper else color,
+                        ha="center", color="black" if paper else (INK if mixed else color),
                         size=8 if paper else (16 if per <= 4 else 12), weight="bold")
     return fig
 

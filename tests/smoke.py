@@ -28,7 +28,7 @@ def check(root, launcher):
 
     run("--help")
     assert "matplotlib" in run("doctor")
-    for cmd in ("band", "dos", "combo", "conv", "optics", "mag"):
+    for cmd in ("band", "dos", "combo", "conv", "optics", "mag", "energy"):
         help_text = run(cmd, "--help")
         assert "示例" in help_text and "--style" in help_text
         assert "PNG" in help_text and "PDF" in help_text
@@ -206,6 +206,17 @@ def check(root, launcher):
     run(*mag, "--plots", "spins,volume", "--outdir", "批量 test", "--format", "both")
     assert len(list((root / "批量 test").iterdir())) == 4
     run(*mag, "--plots", "spins,volume", "--outdir", "批量 test", ok=False)
+    table = source / "energy data.csv"
+    table.write_text("formula,energy,unit\nNaCl,-5,eV/fu\nNa2Cl,-6,eV/fu\n", encoding="utf8")
+    opts = ("energy", table, "--mu", "Na=-1", "--mu", "Cl=-3", "--norm", "atom")
+    assert "formation eV/atom" in run(*opts, "-o", "bars.png")
+    run(*opts, "--style", "ppt", "-o", "bars-ppt.png")
+    assert (root / "bars.png").read_bytes() == (root / "bars-ppt.png").read_bytes()
+    run(*opts, "--style", "paper", "-o", "bars.pdf")
+    run(*opts, "--style", "paper", "--style", "ppt", "--check", ok=False)
+    table.write_text("formula,energy,unit\nLi,-2,eV/fu\nF2,-4,eV/fu\nLiF,-5,eV/fu\n", encoding="utf8")
+    assert "-1 eV/f.u." in run("energy", table, "--plot", "levels", "-o", "levels.png")
+    run("energy", table, "--plot", "balance", "--style", "paper", "-o", "balance.pdf")
     print("Smoke tests passed")
 
 

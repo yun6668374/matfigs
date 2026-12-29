@@ -236,6 +236,27 @@ def main():
     action.add_argument("--outdir", type=Path, help="批量输出目录，默认当前目录")
     action.add_argument("--check", action="store_true", help="只检查，不写图")
     action.add_argument("-o", "--output", type=Path, help="新 PNG 或 PDF")
+    energy = commands.add_parser("energy", help="反应配平、形成能级图、总能对比与表格柱图", allow_abbrev=False,
+                                 epilog="示例：%(prog)s ./runs --plot balance -o energy.png",
+                                 description="递归读取 VASP 目录或 UTF-8 表头 label,formula,fu,energy,unit,method。formula 表示一个式单元，fu 为每胞式单元数。")
+    energy.add_argument("source", type=Path)
+    energy.add_argument("--plot", choices=["levels", "balance", "bars"],
+                        help="能级差、反应两侧总能、普通表格柱图。目录默认 levels，表格默认 bars")
+    energy.add_argument("--product-name", default="", help="中文形成能标题中的产物名称")
+    energy.add_argument("--product", help="产物标签、相对目录或唯一化学式")
+    energy.add_argument("--reactant", action="append", default=[], help="反应物标签，可重复指定")
+    energy.add_argument("--species", action="append", default=[], help="标签=化学式，可附 (s)、(l)、(g)、(aq)")
+    energy.add_argument("--column", action="append", default=[], help="字段=原列名，可重复")
+    energy.add_argument("--unit", help="补充输入单位，如 eV/cell、meV/atom、Ry/fu")
+    energy.add_argument("--norm", choices=["atom", "fu", "cell"], help="默认沿用输入分母")
+    energy.add_argument("--output-unit", choices=["eV", "meV", "Ha", "Ry"], default="eV")
+    basis = energy.add_mutually_exclusive_group()
+    basis.add_argument("--reference", help="同组成的参考行标签")
+    basis.add_argument("--mu", action="append", default=[], help="形成能所用元素参考，如 Li=-2，单位 eV/atom，可重复")
+    energy.add_argument("--style", action="append", choices=["ppt", "paper"], help="默认 ppt")
+    dest = energy.add_mutually_exclusive_group(required=True)
+    dest.add_argument("-o", "--output", type=Path, help="新 PNG 或 PDF")
+    dest.add_argument("--check", action="store_true", help="只核对数值")
     args = parser.parse_args()
     os.environ["MPLBACKEND"] = "Agg"
     if args.command == "doctor":
@@ -253,6 +274,34 @@ def main():
         elif not source.is_dir():
             band.error(f"请提供已有目录或 EIGENVAL 文件，收到 {source}")
     try:
+        if args.command == "energy":
+            reaction = args.product_name or args.product or args.reactant or args.species or source.is_dir()
+            plot = args.plot or ("levels" if reaction else "bars")
+            if plot != "bars":
+                if args.reference or args.mu or args.norm or args.output_unit != "eV":
+                    raise ValueError("反应图使用每产物式单元 eV，参考来自配平的反应物")
+                from .reaction import read_reaction
+                result = read_reaction(args)
+                if args.output:
+                    from .mag_plot import render_mag
+                    from .reaction_plot import figure
+                    from functools import partial
+                    render_mag(result, args.output, style, draw=partial(figure, plot=plot))
+                    print(f"{style} → {args.output}")
+                return
+            if reaction:
+                raise ValueError("反应参数和目录需搭配 levels 或 balance")
+            from .energy import analyze
+            rows = analyze(source, unit=args.unit, norm=args.norm, output_unit=args.output_unit,
+                           reference=args.reference, mu=args.mu, columns=args.column)
+            print(source, rows[0].kind, rows[0].unit, "参考", rows[0].ref or "无")
+            for row in rows:
+                print(row.name, row.formula or "组成未注明", "fu/cell", row.fu or "?", f"{row.delta:.12g}")
+            if args.output:
+                from .mag_plot import render_mag
+                render_mag(rows, args.output, style)
+                print(f"{style} → {args.output}")
+            return
         if args.command == "mag":
             _mag(args, style)
             return

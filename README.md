@@ -1,6 +1,6 @@
 # matfigs
 
-在无显示环境中读取 VASP 输出，生成 PNG 或 PDF。每次只渲染一种风格，mag 可批量写图，默认中文 PPT，`--style paper` 选英文论文风。相对路径以调用目录为准，含空格的路径请加引号。
+在无显示环境中读取 VASP 输出或用户能量表，生成 PNG 或 PDF。每次只渲染一种风格，mag 可批量写图，默认中文 PPT，`--style paper` 选英文论文风。相对路径以调用目录为准，含空格的路径请加引号。
 
 ## 从源码安装
 
@@ -21,11 +21,66 @@ pip 需要能取得构建依赖 setuptools 和运行依赖 NumPy、Matplotlib。
 |`dos`|总 DOS|vasprun.xml 或 DOSCAR。缺可靠带边时省略带隙|
 |`dos --pdos`、`--orbitals`、`--combined`|元素、轨道、总态与分波组合|投影需位点映射和相应分量。四分量投影仅取电荷|
 |`combo`|普通能带与总 DOS|核对结构与通道，还需可比的能量参考|
+|`energy`|形成能级、反应总能对比、一般能量柱图|VASP 物种目录或含单位的总能表。形成能需完整单质参考|
 |`conv`|电子或离子能量变化|OSZICAR，不能据此判定力收敛|
 |`mag`|磁构型相对能量、局域磁矩、体积、键长与键角、优化收敛和自旋排列|按图选择能量、投影、晶格或完整结构|
 |`optics`|光吸收谱、反射谱|含动态介电函数的 vasprun.xml 或 OUTCAR|
 
 用 `matfigs dos --help` 等查看选项。示例中的目录和文件名请换为自己的输入。未指定输入文件时，各命令按下文约定在目录中查找。读取失败时检查文件是否完整，输出重名时换一个文件名。
+
+## 形成能级与反应总能对比
+
+将同一反应各物种的计算放在一个目录树中，或提供每行一个物种的总能表。以生成一个产物化学式单元为基准，程序按元素守恒求唯一正系数。先用 `--check` 核对物种、能量和配平结果。
+
+```sh
+python matfigs.py energy ./runs --check
+python matfigs.py energy ./runs --plot levels --style ppt -o levels.png
+python matfigs.py energy ./runs --plot balance --style paper -o balance.pdf
+```
+
+- 目录递归查找各计算的末步 E0，优先 OUTCAR，其次 vasprun.xml、OSZICAR，另需可核实元素和原子数的信息。忽略只有输入文件的子目录。目录默认 levels。表格格式见下节，表格需显式选择 levels 或 balance，必须提供 formula。各物种先换算为 eV/f.u.。
+- 自动选择唯一多元素产物和对应单质。目录按最简式计量，INCAR 的 SYSTEM 明确标注 isolated、molecule 或 molecular 且分子式与整胞一致时保留分子式。不能从原子数确定相态。用 `--species "标签=O2(g)"` 指定分子式、产物式或相态，实际元素比例须相符。可用 `--product-name` 指定中文标题中的产物名称。
+- 候选不唯一时，用 `--product` 和多个 `--reactant` 指定表格标签、相对目录（用 / 分隔）或唯一化学式。反应物顺序决定分段顺序。若有多种可行路径，程序不判定哪一条实际发生。只支持单一产物、物种确定后有唯一正配平解的反应。缺能量或无法守恒时停止反应图，可用下节表格柱图展示已有总能。
+- levels 将反应物之和置零，标出产物能量差及每原子值。balance 展示按系数加权的反应物分段总能、产物总能和差值。差值为产物总能减去反应物总能。全为单质参考且产物为化合物时称形成能，化合物前驱体对应反应能。程序不另加经验修正，不判定标准态或热力学稳定性。
+- 目录检查已知泛函、截断能、同元素赝势与 U 等设置。仍需核实收敛、物相、磁态和方法可比性。表格不含计算细节时由使用者确认。
+
+以下合成表用一个分子作参考。保存为 `species.csv`，计算得到每产物式单元 −1 eV。
+
+```csv
+label,formula,energy,unit
+metal,Na,-2,eV/atom
+gas,Cl2,-4,eV/fu
+salt,NaCl,-5,eV/fu
+```
+
+```sh
+python matfigs.py energy species.csv --plot levels --check
+python matfigs.py energy species.csv --plot balance --product salt --reactant metal --reactant gas --species "gas=Cl2(g)" -o totals.png
+```
+
+## 能量表柱图
+
+将下面的合成数据保存为 `energies.csv`。每行是一个体系，`energy` 填该行注明单位的总能。示例参考值只用于演示算式。
+
+```csv
+label,formula,fu,energy,unit,method
+alpha,Li2O,2,-28,eV/cell,example
+beta,OLi,1,-4000,meV/atom,example
+gamma,LiO2,1,-11.5,eV/fu,example
+```
+
+```sh
+python matfigs.py energy energies.csv --norm atom --check
+python matfigs.py energy energies.csv --norm atom --mu Li=-3 --mu O=-5 --style ppt -o formation.png
+python matfigs.py energy energies.csv --norm atom --mu Li=-3 --mu O=-5 --style paper -o formation.pdf
+```
+
+- UTF-8 文本支持逗号、制表符、分号或空白分列。首个非空、非 # 注释行是表头。列顺序不限。可重复用 `--column energy=E0 --column label=Phase` 映射原列名。至少给出 label 或 formula。保留行序，额外列不参与运算。
+- 单位用 unit 列、表头 `energy (eV/atom)` 或统一的 `--unit eV/cell` 指定。支持 eV、meV、Ha、Ry 和 /cell、/atom、/fu（或 /f.u.）。1 Ha = 2 Ry ≈ 27.211386246 eV。默认输出 eV，`--output-unit meV` 可改单位。分母混用时必须指定 `--norm atom|fu|cell`，否则默认保留原分母。
+- formula 定义一个化学式单元，按元素符号和正计量数展开，允许小数，不自动约简。fu 是每胞式单元数。涉及每胞换算需 fu，涉及每原子换算需 formula。每式单元总能等于每胞总能除以 fu，再除以式中原子总数得到每原子总能。
+- 无参考时画总能。同组成表可用 `--reference alpha` 减去唯一指定行的归一化能量，各行按目标分母折算后的元素数必须一致。不同组成的总能高低不能直接判定稳定性。
+- 形成能用每式单元总能减去各元素计量数乘以对应 `--mu` 的总和，再按目标分母换算。每个元素指定一次参考态能量，固定为 eV/atom。示例为 −1、0、+0.5 eV/atom。参考不全时提示并统一画总能。不能与 `--reference` 并用。
+- 每张表应使用可比的能量定义、计算设置和参考态。可用 method 标注方法，不同标注需分表。软件无法从标量核实赝势、修正项或参考态来源。仅处理总能表，不直接读取 Excel、含括号的化学式或带电缺陷修正。
 
 ## 周期自旋排列
 
@@ -275,9 +330,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.20.0-portable.zip.sha256
-unzip matfigs-v0.20.0-portable.zip
-cd matfigs-v0.20.0-portable
+sha256sum -c matfigs-v0.21.0-portable.zip.sha256
+unzip matfigs-v0.21.0-portable.zip
+cd matfigs-v0.21.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help
