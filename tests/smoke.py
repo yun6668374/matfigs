@@ -253,6 +253,17 @@ def check(root, launcher):
     run(*opts, "--style", "ppt", "--style", "paper", "--check", ok=False)
     assert "Eg=0.700000" in run(*opts, "--all", "--style", "ppt", "--outdir", "set")
     run("polar", polar, "--plot", "gap", "--style", "paper", "-o", "gap.pdf")
+    grid = source / "CHGCAR"
+    grid.write_text("grid\n1\n2 0 0\n1 2 0\n0 0 3\nC\n1\nDirect\n0 0 0\n\n2 2 1\n1 2 3 4\n")
+    opts = ("charge", source, "--hkl", "0", "0", "1")
+    assert "N=2.50000000" in run(*opts, "-o", "slice.png")
+    run(*opts, "--style", "paper", "-o", "slice.pdf")
+    run(*opts, "--style", "ppt", "--style", "paper", "--check", ok=False)
+    acf = source / "ACF.dat"
+    acf.write_text("# X Y Z CHARGE MIN DIST ATOMIC VOL\n1 0 0 0 2.5 1 12\n")
+    assert "Q(e)=[1.5]" in run(*opts, "--acf", acf, "--zval", "C=4", "-o", "q.png")
+    assert "Q(e)=[1.5]" in run(*opts, "--zval", "C=4", "--style", "paper", "-o", "q.pdf")
+    assert "Q(e)" not in run(*opts, "--no-bader", "--check")
     print("Smoke tests passed")
 
 

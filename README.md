@@ -364,9 +364,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.25.0-portable.zip.sha256
-unzip matfigs-v0.25.0-portable.zip
-cd matfigs-v0.25.0-portable
+sha256sum -c matfigs-v0.26.0-portable.zip.sha256
+unzip matfigs-v0.26.0-portable.zip
+cd matfigs-v0.26.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help
@@ -550,3 +550,29 @@ python matfigs.py polar runs --axis 0 0 1 --plots polarization,gap --style paper
 按全部列出的 k 点（含零权点）和自旋取最低空态减最高占据态，单位 eV。单通道结合电子数与旋量标志识别满占据 1 或 2，旋量计算请保留含 LSORBIT 或 LNONCOLLINEAR 的 OUTCAR。距空或满占据超过 1e-6 的部分占据可能源于金属性或展宽，断线并在图底标叉，全部未定时停止。整数占据下每通道占据带数随 k 变化、带边接触或重叠记零。有限采样有隙不能证明全布里渊区绝缘。
 
 批量按目录配对，输出所选风格的 PNG。含极化时需固定晶胞、绝缘路径与 --axis。若带隙提示金属或未定，请先核查极化的适用性。
+
+## 周期电荷密度切片
+
+```sh
+python matfigs.py charge CHGCAR --hkl 0 0 1 -o slice.png
+python matfigs.py charge CHGCAR --hkl 0 0 1 --style paper -o slice.pdf
+```
+
+可传文件、.gz 文件或目录（依次找 CHGCAR、CHGCAR.gz）。请确认文件是电荷密度，其他同格式场如 LOCPOT 无法仅靠网格识别。读取结构及第一块总电子密度，x 最快，格点坐标为各方向索引除以网格数，原值除以晶胞体积得到 e/Å³。网格均值乘体积应与 NELECT 一致。忽略增强占据和后续磁化块，不从网格本身推断自旋、净电荷或全电子密度。用 --check 仅检查数值。
+
+--hkl 指定晶面，--center X Y Z 指定中心分数坐标（默认原点），平面满足 h·(r−center)=0。默认取一对面内整数基矢，各一个周期。可同时给出 --u U V W 和 --v U V W 指定向右和斜向上的晶格方向，再以 --repeat M N 指定两边周期数（允许小数）。按真实长度及夹角画平行四边形。三线性周期插值，每边 128–2400 个采样点，大视野可能丢失细节。第一块网格需能装入内存。
+
+--tol 指定原子中心到平面的最大垂距（默认 0.15 Å），仅投影标注范围内的元素，缺元素名、靠边或重叠会省略。PPT 图下注明晶面及可容纳的简式。默认按切片取色限并包含零下界（负值保留），--range MIN MAX 可设定色限，超限饱和并报告比例。
+
+### 可选的 Bader 净电荷
+
+默认从密度文件所在目录查找 ACF.dat 和 OUTCAR（也可用 .gz）。没有 ACF.dat 时只标元素。已有同次计算的价电子积分表时，可以指定其他路径；缺少 OUTCAR 时，可按实际赝势逐元素给出 ZVAL。下例的 Na、Cl 和价电子数仅用于演示。
+
+```sh
+python matfigs.py charge CHGCAR --hkl 0 0 1 --acf ACF.dat --zval Na=1 Cl=7 --style paper -o net.png
+python matfigs.py charge CHGCAR --hkl 0 0 1 --no-bader -o elements.png
+```
+
+读取标准 ACF 表头 # X Y Z CHARGE，以 Å 为单位按周期坐标唯一配对（容差 0.002 Å），逐位点计算 Q/e = ZVAL − CHARGE，正值表示失电子。手动 ZVAL 覆盖 OUTCAR，需列全元素。同名元素采用不同赝势时请用按组记录的 OUTCAR。元素下方显示带符号的三位小数，--check 可查看原子顺序对应的净电荷。程序不运行 Bader 分区。
+
+检查原子数、坐标、位点积分之和（含已报告的真空电子）与网格电子数，并核对表尾电子数（如有）。自动文件冲突或缺少价电子数时告警并省略电荷，显式指定的输入冲突时报错。请自行确认同源性，几何和电子数相同的不同计算无法据此区分。不能用全电子积分表或磁化积分表替代价电子表。

@@ -280,6 +280,24 @@ def main():
     dest.add_argument("-o", "--output", type=Path)
     dest.add_argument("--outdir", type=Path)
     dest.add_argument("--check", action="store_true", help="仅打印所选分析")
+    charge = commands.add_parser("charge", help="CHGCAR 电荷密度切片", allow_abbrev=False,
+                                 description="示例 matfigs charge CHGCAR --hkl 1 -1 0 -o map.png")
+    charge.add_argument("source", type=Path)
+    charge.add_argument("--hkl", nargs=3, type=int, required=True, help="晶面指数")
+    charge.add_argument("--center", nargs=3, type=float, default=[0,0,0], help="中心分数坐标")
+    charge.add_argument("--u", nargs=3, type=int, help="面内横向晶格方向")
+    charge.add_argument("--v", nargs=3, type=int, help="面内纵向晶格方向")
+    charge.add_argument("--repeat", nargs=2, type=float, default=[1,1], help="两方向周期数")
+    charge.add_argument("--tol", type=float, default=.15, help="原子距平面上限 Å")
+    charge.add_argument("--range", nargs=2, type=float, help="密度色限 e/Å³")
+    bader = charge.add_mutually_exclusive_group()
+    bader.add_argument("--acf", type=Path, help="价电子积分表，默认同目录 ACF.dat")
+    bader.add_argument("--no-bader", action="store_true", help="只标元素")
+    charge.add_argument("--zval", nargs="+", action="extend", help="逐元素指定，如 Na=1 Cl=7")
+    charge.add_argument("--style", action="append", choices=["ppt","paper"])
+    dest = charge.add_mutually_exclusive_group(required=True)
+    dest.add_argument("-o", "--output", type=Path, help="新 PNG 或 PDF")
+    dest.add_argument("--check", action="store_true")
     args = parser.parse_args()
     os.environ["MPLBACKEND"] = "Agg"
     if args.command == "doctor":
@@ -297,6 +315,9 @@ def main():
         elif not source.is_dir():
             band.error(f"请提供已有目录或 EIGENVAL 文件，收到 {source}")
     try:
+        if args.command == "charge":
+            from .charge import run
+            return run(args, style)
         if args.command == "polar":
             from .polar import analyze, report
             from .polar import gap_path
@@ -472,7 +493,7 @@ def main():
         parser.exit(1, f"找不到文件或目录，请核对路径：{exc.filename}\n")
     except PermissionError as exc:
         parser.exit(1, f"请检查输入读取权限和输出目录写入权限：{exc.filename or args.output}\n")
-    except (ValueError, OSError, IndexError, OverflowError) as exc:
+    except (ValueError, OSError, IndexError, EOFError, OverflowError) as exc:
         parser.exit(1, f"请检查计算文件和输出路径：{exc}\n")
     if data.gap is not None:
         kind = "直接" if data.direct else "间接"
