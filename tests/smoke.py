@@ -264,6 +264,10 @@ def check(root, launcher):
     assert "Q(e)=[1.5]" in run(*opts, "--acf", acf, "--zval", "C=4", "-o", "q.png")
     assert "Q(e)=[1.5]" in run(*opts, "--zval", "C=4", "--style", "paper", "-o", "q.pdf")
     assert "Q(e)" not in run(*opts, "--no-bader", "--check")
+    bars = ("bader", source, "--zval", "C=4")
+    assert "C n=1 mean=+1.50000000" in run(*bars, "-o", "net-bars.png")
+    run(*bars, "--style", "paper", "-o", "net-bars.pdf")
+    run(*bars, "--style", "ppt", "--style", "paper", "--check", ok=False)
     print("Smoke tests passed")
 
 

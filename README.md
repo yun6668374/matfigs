@@ -25,8 +25,11 @@ pip 需要能取得构建依赖 setuptools 和运行依赖 NumPy、Matplotlib。
 |`conv`|电子或离子能量变化|OSZICAR，不能据此判定力收敛|
 |`mag`|磁构型相对能量、局域磁矩、体积、键长与键角、优化收敛和自旋排列|按图选择能量、投影、晶格或完整结构|
 |`optics`|光吸收谱、反射谱|含动态介电函数的 vasprun.xml 或 OUTCAR|
+|[`polar`](#极化与畸变)|极化与畸变、相对能量与极化、带隙与畸变|按畸变点读取 OUTCAR。带隙也可读取 EIGENVAL，支持批量出图|
+|[`charge`](#周期电荷密度切片)|任意晶面总电子密度切片，可叠加净电荷|CHGCAR 和晶面指数。叠加需 ACF.dat 与价电子数|
+|[`bader`](#bader-平均净电荷柱图)|各元素每原子平均净电荷|CHGCAR 或对应结构、ACF.dat，以及 OUTCAR 中的 ZVAL 或手动指定值|
 
-用 `matfigs dos --help` 等查看选项。示例中的目录和文件名请换为自己的输入。未指定输入文件时，各命令按下文约定在目录中查找。读取失败时检查文件是否完整，输出重名时换一个文件名。
+各命令均支持 `-h` 或 `--help`，例如 `matfigs polar --help`、`matfigs charge --help` 和 `matfigs bader --help`。示例中的目录和文件名请换为自己的输入。未指定输入文件时，各命令按下文约定在目录中查找。读取失败时检查文件是否完整，输出重名时换一个文件名。
 
 ## 形成能级与反应总能对比
 
@@ -364,9 +367,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.26.0-portable.zip.sha256
-unzip matfigs-v0.26.0-portable.zip
-cd matfigs-v0.26.0-portable
+sha256sum -c matfigs-v0.27.0-portable.zip.sha256
+unzip matfigs-v0.27.0-portable.zip
+cd matfigs-v0.27.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help
@@ -375,6 +378,19 @@ python3 matfigs.py band --help
 本地回归环境为 Windows 11、Python 3.14.8、NumPy 2.5.5、Matplotlib 3.11.2。已在鸢算科技超算登录节点实测部署（无管理员权限，见文末部署实录），真实计算数据出图正常；其他超算环境未逐一实测。
 
 ## 极化与畸变
+
+|参数|用法|
+|---|---|
+|`source`、`--point PERCENT PATH`|指定扫描根目录。要逐点列出输入，可重复传入百分数和路径，仍需保留根目录参数。|
+|`--plot TYPE`|单图选 `polarization`（默认）、`energy` 或 `gap`。|
+|`--plots A,B`、`--all`|指定多图或全部三图。与单图选择三选一，批量用 `--outdir DIR` 输出各图的 PNG。|
+|`--axis U V W`|极化和能量图必填晶格方向。单独绘制带隙时可省略。|
+|`--reference P`、`--expect P ...`|参考畸变默认为 0%。可列出预期采样点检查缺失，百分数只填数字。|
+|`--energy-kind KIND`|仅在包含能量图时使用。默认依次选全路径共有的 `sigma`、`without` 或 `free`。|
+|`--energy-reference P`、`--formula-units N`|能量图默认取采样最低能为零，可指定某个畸变点。每胞化学式单元数默认取分组计数的最大公约数，可指定正整数。|
+|`--label TEXT`|自定义 PPT 页眉。|
+|`--style ppt`、`--style paper`|每次只选一种风格，默认 `ppt`。|
+|`-o FILE`、`--output FILE`、`--check`|单图用 `-o` 或其长写法 `--output` 指定新 PNG 或 PDF。只检查数据时用 `--check`，不写图。|
 
 ~~~bash
 python matfigs.py polar runs --axis 0 0 1 --expect -30 0 15 70 --check
@@ -388,6 +404,100 @@ python matfigs.py polar runs --axis 1 1 0 --point -5 "run A" --point 10 "run B" 
 --axis 是当前晶胞中沿 u a + v b + w c 的有向整数晶向，约为互素指标后计算轴向量子。使用同一固定晶格、同一计算方法的绝缘路径。取最后完整配对的 p[ion] + p[elc]（eÅ），按晶格基底逐分量扣除相邻整量子跳变，以参考点固定分支，再投影并乘 1602.176634 / 晶胞体积（Å³）。打印每点原始值、相对值、沿 a、b、c 的修正整数和连续分支结果（μC/cm²）。各方向修正不一定相同。可将标准输出重定向到本地文本保存。
 
 必须确认相邻真实变化在每个约化分量上小于半量子。接近半量子时停止，更大跨越可能混叠。程序核对晶格和可读的组成、部分方法字段，请另核实收敛、绝缘性、路径、参考态对称性和晶轴。只有合适的非极性参考与极性端态之间的变化才可解释为自发极化。变胞路径不适用。
+
+### 相对能量与连续分支极化
+
+```bash
+python matfigs.py polar runs --plot energy --axis 0 0 1 --expect -30 0 15 70 --check
+python matfigs.py polar runs --plot energy --axis 0 0 1 --style ppt -o relation.png
+python matfigs.py polar runs --plot energy --axis 0 0 1 --style paper -o relation.pdf
+```
+
+沿用上面的固定晶胞 Berry 路径。每个结构取同一 OUTCAR 或 OUTCAR.gz 最后一次 p[ion]、p[elc] 和对应步的能量汇总。按畸变排序连接计算点，保留折返与端点差，不拟合或外推。用 --expect 列出应有点才能确证缺点，非对称采样会提示。请确认路径绝缘、各步收敛、赝势、截断能、k 网格和展宽等设置一致。
+
+全路径依次优先选共同可用的 sigma（energy(sigma->0)）、without（energy without entropy）、free（TOTEN），可用 --energy-kind 指定其一。--reference 指定极化零点，默认 0%。能量默认减去采样最低值，可用 --energy-reference 指定已采样畸变百分数。差值乘 1000 再除以每胞化学式单元数，得 meV/f.u.。默认按 ions per type 最大公约数约简，缺失或需不同化学式口径时用 --formula-units 指定正整数。请核对分类型计数能否代表化学组成。
+
+### 带隙与畸变
+
+```sh
+python matfigs.py polar runs --plot gap --expect -30 0 15 70 --check
+python matfigs.py polar runs --plot gap --style ppt -o gap.png
+python matfigs.py polar runs --plot gap --style paper -o gap.pdf
+python matfigs.py polar runs --axis 0 0 1 --all --outdir figures
+python matfigs.py polar runs --axis 0 0 1 --plots polarization,gap --style paper --outdir selected
+```
+
+单画带隙无需 Berry 偶极或晶轴。沿用畸变百分数、--point 和 --reference（默认 0，需实际采样）。各目录优先 EIGENVAL，缺失时用 OUTCAR 最后一个 E-fermi 后的完整能级占据表，均可 gzip。请用同一步静态计算结果，核对收敛、组成、泛函、自旋、网格与展宽。程序比较电子数、通道数和可读的 OUTCAR 方法信息，不能证明同目录文件来自同一次计算。KPOINTS 自动网格仅供标注。
+
+按全部列出的 k 点（含零权点）和自旋取最低空态减最高占据态，单位 eV。单通道结合电子数与旋量标志识别满占据 1 或 2，旋量计算请保留含 LSORBIT 或 LNONCOLLINEAR 的 OUTCAR。距空或满占据超过 1e-6 的部分占据可能源于金属性或展宽，断线并在图底标叉，全部未定时停止。整数占据下每通道占据带数随 k 变化、带边接触或重叠记零。有限采样有隙不能证明全布里渊区绝缘。
+
+批量按目录配对，输出所选风格的 PNG。含极化时需固定晶胞、绝缘路径与 --axis。若带隙提示金属或未定，请先核查极化的适用性。
+
+## Bader 平均净电荷柱图
+
+|参数|用法|
+|---|---|
+|`source`|传入计算目录或 CHGCAR 文件，默认核对总密度积分。|
+|`--structure`|把输入文件按结构读取，例如 POSCAR。此时不核对密度网格积分。|
+|`--acf FILE`|指定 ACF.dat 路径，默认在输入旁查找。柱图必须有积分表。|
+|`--zval 元素=数值 ...`|覆盖 OUTCAR 的价电子数，须列全结构中的元素。各组价电子数不同时使用匹配的 OUTCAR。|
+|`--style ppt`、`--style paper`|每次只选一种风格，默认 `ppt`。|
+|`-o FILE`、`--output FILE`、`--check`|单图用 `-o` 或其长写法 `--output` 指定新 PNG 或 PDF。只检查数据时用 `--check`，不写图。|
+
+```bash
+python matfigs.py bader calc --check
+python matfigs.py bader calc --style ppt -o bars.png
+python matfigs.py bader calc --acf analysis/ACF.dat --style paper -o bars.pdf
+python matfigs.py bader POSCAR --structure --acf ACF.dat --zval Na=1 Cl=7 -o bars.png
+```
+
+目录默认读取 CHGCAR、ACF.dat 和 OUTCAR（也支持 gzip）。也可直接指定密度文件。
+使用同次计算的价电子积分表，坐标为 Å。按周期位置唯一匹配（0.002 Å），核对位点电子数加真空项与总密度积分。
+按 OUTCAR 的元素顺序和分组展开 ZVAL，每个位点先算 Q/e = ZVAL − CHARGE，再按元素首次出现顺序画每原子算术平均。
+正值表示失电子。用 --check 查看位点明细和平均值。缺少可靠的元素顺序或 ZVAL 时，可按结构标签逐一提供 --zval。
+同元素不同价电子配置请用分组完整的 OUTCAR。程序不从元素名推断价电子数，也不运行分区。
+
+只有结构文件时用 --structure 指定与分区一致的几何，仍检查 ACF 表尾电子数（如有），无法独立核对密度积分。
+请自行确认来源，几何和电子数相同的异源表可能无法识别。不要使用全电子积分表或自旋差分表。
+
+## 周期电荷密度切片
+
+|参数|用法|
+|---|---|
+|`source`、`--hkl H K L`|传入 CHGCAR 文件或目录，必填非零晶面指数。|
+|`--center X Y Z`|切片中心的分数坐标，默认 `0 0 0`。|
+|`--u U V W`、`--v U V W`|同时指定两个面内晶格方向，须线性无关且均满足 hU + kV + lW = 0。省略时自动选取。|
+|`--repeat M N`|沿两个方向的周期数，默认 `1 1`，可用正小数。|
+|`--tol D`|标注距平面不超过 D Å 的原子，默认 0.15 Å。|
+|`--range MIN MAX`|设定密度色限（e/Å³），默认由切片数据确定并包含零下界或负值。|
+|`--acf FILE`、`--zval 元素=数值 ...`|指定价电子积分表和各元素价电子数，默认查找同目录 ACF.dat 和 OUTCAR。|
+|`--no-bader`|仅标元素，不能与 `--acf` 或 `--zval` 同用。|
+|`--style ppt`、`--style paper`|每次只选一种风格，默认 `ppt`。|
+|`-o FILE`、`--output FILE`、`--check`|单图用 `-o` 或其长写法 `--output` 指定新 PNG 或 PDF。只检查数据时用 `--check`，不写图。|
+
+```sh
+python matfigs.py charge CHGCAR --hkl 0 0 1 -o slice.png
+python matfigs.py charge CHGCAR --hkl 0 0 1 --style paper -o slice.pdf
+```
+
+可传文件、.gz 文件或目录（依次找 CHGCAR、CHGCAR.gz）。请确认文件是电荷密度，其他同格式场如 LOCPOT 无法仅靠网格识别。读取结构及第一块总电子密度，x 最快，格点坐标为各方向索引除以网格数，原值除以晶胞体积得到 e/Å³。网格均值乘体积应与 NELECT 一致。忽略增强占据和后续磁化块，不从网格本身推断自旋、净电荷或全电子密度。用 --check 仅检查数值。
+
+--hkl 指定晶面，--center X Y Z 指定中心分数坐标（默认原点），平面满足 h·(r−center)=0。默认取一对面内整数基矢，各一个周期。可同时给出 --u U V W 和 --v U V W 指定向右和斜向上的晶格方向，再以 --repeat M N 指定两边周期数（允许小数）。按真实长度及夹角画平行四边形。三线性周期插值，每边 128–2400 个采样点，大视野可能丢失细节。第一块网格需能装入内存。
+
+--tol 指定原子中心到平面的最大垂距（默认 0.15 Å），仅投影标注范围内的元素，缺元素名、靠边或重叠会省略。PPT 图下注明晶面及可容纳的简式。默认按切片取色限并包含零下界（负值保留），--range MIN MAX 可设定色限，超限饱和并报告比例。
+
+### 可选的 Bader 净电荷
+
+默认从密度文件所在目录查找 ACF.dat 和 OUTCAR（也可用 .gz）。没有 ACF.dat 时只标元素。已有同次计算的价电子积分表时，可以指定其他路径；缺少 OUTCAR 时，可按实际赝势逐元素给出 ZVAL。下例的 Na、Cl 和价电子数仅用于演示。
+
+```sh
+python matfigs.py charge CHGCAR --hkl 0 0 1 --acf ACF.dat --zval Na=1 Cl=7 --style paper -o net.png
+python matfigs.py charge CHGCAR --hkl 0 0 1 --no-bader -o elements.png
+```
+
+读取标准 ACF 表头 # X Y Z CHARGE，以 Å 为单位按周期坐标唯一配对（容差 0.002 Å），逐位点计算 Q/e = ZVAL − CHARGE，正值表示失电子。手动 ZVAL 覆盖 OUTCAR，需列全元素。同名元素采用不同赝势时请用按组记录的 OUTCAR。元素下方显示带符号的三位小数，--check 可查看原子顺序对应的净电荷。程序不运行 Bader 分区。
+
+检查原子数、坐标、位点积分之和（含已报告的真空电子）与网格电子数，并核对表尾电子数（如有）。自动文件冲突或缺少价电子数时告警并省略电荷，显式指定的输入冲突时报错。请自行确认同源性，几何和电子数相同的不同计算无法据此区分。不能用全电子积分表或磁化积分表替代价电子表。
 
 ## 普通能带
 
@@ -522,57 +632,3 @@ matfigs doctor
 
 
 本工具为独立开发的开源项目，与 VASP Software GmbH 无关；VASP 是其商标。本工具不包含 VASP 代码或赝势文件（POTCAR），仅读取用户自己的计算输出。
-
-### 相对能量与连续分支极化
-
-```bash
-python matfigs.py polar runs --plot energy --axis 0 0 1 --expect -30 0 15 70 --check
-python matfigs.py polar runs --plot energy --axis 0 0 1 --style ppt -o relation.png
-python matfigs.py polar runs --plot energy --axis 0 0 1 --style paper -o relation.pdf
-```
-
-沿用上面的固定晶胞 Berry 路径。每个结构取同一 OUTCAR 或 OUTCAR.gz 最后一次 p[ion]、p[elc] 和对应步的能量汇总。按畸变排序连接计算点，保留折返与端点差，不拟合或外推。用 --expect 列出应有点才能确证缺点，非对称采样会提示。请确认路径绝缘、各步收敛、赝势、截断能、k 网格和展宽等设置一致。
-
-全路径依次优先选共同可用的 sigma（energy(sigma->0)）、without（energy without entropy）、free（TOTEN），可用 --energy-kind 指定其一。--reference 指定极化零点，默认 0%。能量默认减去采样最低值，可用 --energy-reference 指定已采样畸变百分数。差值乘 1000 再除以每胞化学式单元数，得 meV/f.u.。默认按 ions per type 最大公约数约简，缺失或需不同化学式口径时用 --formula-units 指定正整数。请核对分类型计数能否代表化学组成。
-
-## 带隙与畸变
-
-```sh
-python matfigs.py polar runs --plot gap --expect -30 0 15 70 --check
-python matfigs.py polar runs --plot gap --style ppt -o gap.png
-python matfigs.py polar runs --plot gap --style paper -o gap.pdf
-python matfigs.py polar runs --axis 0 0 1 --all --outdir figures
-python matfigs.py polar runs --axis 0 0 1 --plots polarization,gap --style paper --outdir selected
-```
-
-单画带隙无需 Berry 偶极或晶轴。沿用畸变百分数、--point 和 --reference（默认 0，需实际采样）。各目录优先 EIGENVAL，缺失时用 OUTCAR 最后一个 E-fermi 后的完整能级占据表，均可 gzip。请用同一步静态计算结果，核对收敛、组成、泛函、自旋、网格与展宽。程序比较电子数、通道数和可读的 OUTCAR 方法信息，不能证明同目录文件来自同一次计算。KPOINTS 自动网格仅供标注。
-
-按全部列出的 k 点（含零权点）和自旋取最低空态减最高占据态，单位 eV。单通道结合电子数与旋量标志识别满占据 1 或 2，旋量计算请保留含 LSORBIT 或 LNONCOLLINEAR 的 OUTCAR。距空或满占据超过 1e-6 的部分占据可能源于金属性或展宽，断线并在图底标叉，全部未定时停止。整数占据下每通道占据带数随 k 变化、带边接触或重叠记零。有限采样有隙不能证明全布里渊区绝缘。
-
-批量按目录配对，输出所选风格的 PNG。含极化时需固定晶胞、绝缘路径与 --axis。若带隙提示金属或未定，请先核查极化的适用性。
-
-## 周期电荷密度切片
-
-```sh
-python matfigs.py charge CHGCAR --hkl 0 0 1 -o slice.png
-python matfigs.py charge CHGCAR --hkl 0 0 1 --style paper -o slice.pdf
-```
-
-可传文件、.gz 文件或目录（依次找 CHGCAR、CHGCAR.gz）。请确认文件是电荷密度，其他同格式场如 LOCPOT 无法仅靠网格识别。读取结构及第一块总电子密度，x 最快，格点坐标为各方向索引除以网格数，原值除以晶胞体积得到 e/Å³。网格均值乘体积应与 NELECT 一致。忽略增强占据和后续磁化块，不从网格本身推断自旋、净电荷或全电子密度。用 --check 仅检查数值。
-
---hkl 指定晶面，--center X Y Z 指定中心分数坐标（默认原点），平面满足 h·(r−center)=0。默认取一对面内整数基矢，各一个周期。可同时给出 --u U V W 和 --v U V W 指定向右和斜向上的晶格方向，再以 --repeat M N 指定两边周期数（允许小数）。按真实长度及夹角画平行四边形。三线性周期插值，每边 128–2400 个采样点，大视野可能丢失细节。第一块网格需能装入内存。
-
---tol 指定原子中心到平面的最大垂距（默认 0.15 Å），仅投影标注范围内的元素，缺元素名、靠边或重叠会省略。PPT 图下注明晶面及可容纳的简式。默认按切片取色限并包含零下界（负值保留），--range MIN MAX 可设定色限，超限饱和并报告比例。
-
-### 可选的 Bader 净电荷
-
-默认从密度文件所在目录查找 ACF.dat 和 OUTCAR（也可用 .gz）。没有 ACF.dat 时只标元素。已有同次计算的价电子积分表时，可以指定其他路径；缺少 OUTCAR 时，可按实际赝势逐元素给出 ZVAL。下例的 Na、Cl 和价电子数仅用于演示。
-
-```sh
-python matfigs.py charge CHGCAR --hkl 0 0 1 --acf ACF.dat --zval Na=1 Cl=7 --style paper -o net.png
-python matfigs.py charge CHGCAR --hkl 0 0 1 --no-bader -o elements.png
-```
-
-读取标准 ACF 表头 # X Y Z CHARGE，以 Å 为单位按周期坐标唯一配对（容差 0.002 Å），逐位点计算 Q/e = ZVAL − CHARGE，正值表示失电子。手动 ZVAL 覆盖 OUTCAR，需列全元素。同名元素采用不同赝势时请用按组记录的 OUTCAR。元素下方显示带符号的三位小数，--check 可查看原子顺序对应的净电荷。程序不运行 Bader 分区。
-
-检查原子数、坐标、位点积分之和（含已报告的真空电子）与网格电子数，并核对表尾电子数（如有）。自动文件冲突或缺少价电子数时告警并省略电荷，显式指定的输入冲突时报错。请自行确认同源性，几何和电子数相同的不同计算无法据此区分。不能用全电子积分表或磁化积分表替代价电子表。

@@ -9,7 +9,7 @@ from .mag import _open
 from .volume import lattice, determinant, vector
 
 
-def read(path, *, groups=False):
+def read(path, *, groups=False, structure_only=False):
     if path.is_dir():
         path = path / ("CHGCAR.gz" if not (path/"CHGCAR").exists() and
                        (path/"CHGCAR.gz").exists() else "CHGCAR")
@@ -41,6 +41,8 @@ def read(path, *, groups=False):
                 atoms = list(zip([""]*sum(counts), coords % 1))
             else:
                 print("缺少元素名，省略原子标注", file=sys.stderr)
+        if structure_only:
+            return a, atoms, None, counts
         shape = tuple(map(int, next((s for s in f if s.strip()), "").split()))
         if len(shape) != 3 or min(shape) < 1:
             raise ValueError(f"需要三维 CHGCAR 网格，收到 {shape}")

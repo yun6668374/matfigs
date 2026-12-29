@@ -9,6 +9,16 @@ from matfigs.charge import read, sample, section
 
 
 class Charge(unittest.TestCase):
+    def test_element_means(self):
+        from matfigs.bader import means, figure
+        groups = means(["S", "Li", "Li", "S"], [-1.4, .8, .6, -.4])
+        self.assertEqual(list(groups), ["S", "Li"])
+        np.testing.assert_allclose(list(groups.values()), [-.9, .7])
+        for style in ("ppt", "paper"):
+            ax = figure(groups, "LiS", style).axes[0]
+            np.testing.assert_allclose([p.get_height() for p in ax.patches], [-.9, .7])
+            self.assertEqual([t.get_text() for t in ax.texts], ["−0.900", "+0.700"])
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -20,6 +30,23 @@ class Charge(unittest.TestCase):
     def load(self, raw):
         self.path.write_bytes(gzip.compress(raw.encode()))
         return read(self.path)
+
+    def test_structure_groups(self):
+        from argparse import Namespace
+        from matfigs.bader import annotate, means
+        self.load(self.raw.replace("Na Cl", "Fe Fe"))
+        a, atoms, _, counts = read(self.path, groups=True, structure_only=True)
+        root = self.path.parent
+        args = Namespace(source=self.path, acf=root/"table", zval=None, no_bader=False)
+        args.acf.write_text("# X Y Z CHARGE\n1 1.5 1.5 2 13.5\n2 0 0 0 8.25\nNUMBER OF ELECTRONS: 21.75\n")
+        out = root/"OUTCAR"
+        out.write_text("TITEL = PAW Fe\nTITEL = PAW Fe_pv\nZVAL = 8 14\n")
+        _, q = annotate(args, a, atoms, counts, None)
+        np.testing.assert_allclose(q, [-.25, .5])
+        self.assertEqual(means(["Fe", "Fe"], q), {"Fe": .125})
+        out.write_text("ZVAL = 8 14\n")
+        with self.assertRaisesRegex(ValueError, "元素顺序"):
+            annotate(args, a, atoms, counts, None)
 
     def test_grid(self):
         for extra in ("", "augmentation occupancies 1 1\n0\n" + "2 3 4\n1\n"*3):

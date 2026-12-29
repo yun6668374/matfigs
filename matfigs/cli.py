@@ -298,6 +298,16 @@ def main():
     dest = charge.add_mutually_exclusive_group(required=True)
     dest.add_argument("-o", "--output", type=Path, help="新 PNG 或 PDF")
     dest.add_argument("--check", action="store_true")
+    bars = commands.add_parser("bader", help="按元素绘制每原子平均净电荷", allow_abbrev=False)
+    bars.add_argument("source", type=Path, help="计算目录或 CHGCAR")
+    bars.add_argument("--structure", action="store_true", help="输入为对应分区的结构文件，跳过密度积分")
+    bars.add_argument("--acf", type=Path, help="价电子积分表，默认同目录 ACF.dat")
+    bars.add_argument("--zval", nargs="+", action="extend", help="逐元素指定，如 Na=1 Cl=7")
+    bars.add_argument("--style", action="append", choices=["ppt", "paper"])
+    bars.set_defaults(no_bader=False)
+    dest = bars.add_mutually_exclusive_group(required=True)
+    dest.add_argument("-o", "--output", type=Path, help="新 PNG 或 PDF")
+    dest.add_argument("--check", action="store_true")
     args = parser.parse_args()
     os.environ["MPLBACKEND"] = "Agg"
     if args.command == "doctor":
@@ -315,6 +325,9 @@ def main():
         elif not source.is_dir():
             band.error(f"请提供已有目录或 EIGENVAL 文件，收到 {source}")
     try:
+        if args.command == "bader":
+            from .bader import run
+            return run(args, style)
         if args.command == "charge":
             from .charge import run
             return run(args, style)
