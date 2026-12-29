@@ -143,3 +143,117 @@ class EnergyTest(unittest.TestCase):
         run = Run("a", Path("."), Path("OUTCAR"))
         _outcar(run, ["ISMEAR = -5; SIGMA = 0.2", "| try ISMEAR = 1 or 2 |", "General timing"])
         self.assertEqual(run.params["ISMEAR"], "-5")
+
+    def test_magnetic_alignment(self):
+        from matfigs.mag_levels import align
+        from matfigs.reaction import solve
+        rows = self.table("formula energy\nNa -1\nCl2 -4\nNa2Cl2 -8", unit="eV/fu")
+        result = solve(rows)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for key, z, value in [("stripe", 2, -8.25), ("spiral", 1, -4.25), ("twin", 1, -4.125)]:
+                p = root / key
+                p.mkdir()
+                (p/"POSCAR").write_text(f"cell\n1\n1 0 0\n0 1 0\n0 0 1\nCl Na\n{z} {z}\n")
+                (p/"OSZICAR").write_text(f"1 F= -8 E0= {value}\n")
+                (p/"INCAR").write_text("METAGGA=SCAN\n")
+            with self.assertRaisesRegex(ValueError, "mag-reference"):
+                align(result, root, None, None)
+            overlay = align(result, root, "stripe", None)
+            self.assertEqual(overlay.reference, "stripe")
+            self.assertEqual({v.name: v.energy for v in overlay.levels},
+                             {"spiral": -2.25, "stripe": -2, "twin": -2})
+            self.assertEqual(result.change, -2)
+            with self.assertRaisesRegex(ValueError, "不存在"):
+                align(result, root, "absent", None)
+            result.product.counts = {"K": 1, "Cl": 1}
+            with self.assertRaisesRegex(ValueError, "组成"):
+                align(result, root, "stripe", None)
+            (p/"INCAR").write_text("METAGGA=TPSS\n")
+            with self.assertRaisesRegex(ValueError, "METAGGA"):
+                align(result, root, "stripe", None)
+
+    def test_overlay_metadata(self):
+        from matfigs.mag import Run, _outcar
+        from matfigs.mag_levels import reference_name, check_settings
+        p = Run("product", Path("."), Path("OUTCAR"))
+        _outcar(p, [" SYSTEM = structure C-AFM static", "GGA = PE", "General timing"])
+        names = ["AFM", "C-AFM", "FM"]
+        self.assertEqual(reference_name(names, None, p), "C-AFM")
+        with self.assertRaisesRegex(ValueError, "冲突"):
+            reference_name(names, "FM", p)
+        p.params["SYSTEM"] = "FM"
+        with self.assertRaisesRegex(ValueError, "mag-reference"):
+            reference_name(names, None, p)
+        q = Run("other", Path("."), Path("OUTCAR"), params={"GGA": "PS"})
+        with self.assertRaisesRegex(ValueError, "GGA"):
+            check_settings(p, [q])
+
+    def test_overlay_artists(self):
+        from matfigs.reaction import solve
+        from matfigs.reaction_plot import figure
+        from matfigs.mag_levels import Overlay, Level
+        rows = self.table("formula energy\nNa -1\nCl2 -4\nNaCl -4", unit="eV/fu")
+        r = solve(rows)
+        for values in [(0., 0.), (0., -2., -2., 20., 20.0001, 100., 500., 501.)]:
+            r.overlay = Overlay("alpha", tuple(
+                Level(f"long structure label {i}" if i else "alpha", r.change+v/1000, v)
+                for i, v in enumerate(values)))
+            for paper in (False, True):
+                fig = figure(r, paper, False, plot="levels")
+                fig.canvas.draw()
+                self.assertEqual(len(fig.axes), 1)
+                ax = fig.axes[0]
+                self.assertEqual(sorted(line.get_ydata()[0] for line in ax.lines
+                                        if line.get_gid() == "product-level"),
+                                 sorted(v.energy for v in r.overlay.levels))
+                labels = [t for t in ax.texts if t.get_gid() == "level-label"]
+                self.assertEqual(len(labels), len(values))
+                boxes = [t.get_window_extent() for t in labels]
+                for a, b in zip(boxes, boxes[1:]):
+                    self.assertFalse(a.overlaps(b))
+
+    def test_shared_element_references(self):
+        from matfigs.reaction import solve, add_products
+        from matfigs.reaction_plot import figure
+        rows = self.table("formula energy\nNa -1\nO2 -4\nK -2\nNaKO -8\nK2O -8", unit="eV/fu")
+        r = solve(rows, "NaKO")
+        add_products(r, rows, ["K2O"])
+        self.assertEqual([v.energy for v in r.overlay.levels], [-3, -2])
+        ax, = figure(r, False, False, plot="levels").axes
+        self.assertEqual(sorted(t.get_ydata()[0] for t in ax.lines if t.get_gid() == "product-level"),
+                         [-3, -2])
+        with self.assertRaisesRegex(ValueError, "重复"):
+            add_products(r, rows, ["K2O"])
+        missing = self.table("formula energy\nNa -1\nO2 -4\nNaO -5\nKO -4", unit="eV/fu")
+        with self.assertRaisesRegex(ValueError, "K"):
+            add_products(solve(missing, "NaO"), missing, ["KO"])
+
+    def test_magnetic_scale(self):
+        from matfigs.mag_levels import Overlay, Level
+        from matfigs.reaction import solve
+        from matfigs.reaction_plot import figure
+        for sign in (-1, 1):
+            r = solve(self.table(f"formula energy\nLi -1\nF2 -4\nLiF {-3+sign*5}", unit="eV/fu"))
+            r.overlay = Overlay("x", tuple(Level(n, r.change+v/1000, v)
+                                           for n, v in zip("xyz", [0, 40, 120])))
+            for paper in (True, False):
+                fig = figure(r, paper, False, plot="levels")
+                fig.canvas.draw()
+                ax, = fig.axes
+                self.assertIn(0, ax.get_yticks())
+                self.assertTrue(any(line.get_gid() == "break" for line in ax.lines))
+                levels = [line.get_ydata()[0] for line in ax.lines if line.get_gid() == "product-level"]
+                self.assertEqual(levels, sorted([v.energy for v in r.overlay.levels], reverse=True))
+                labels = [t.get_position()[1] for t in ax.texts if t.get_gid() == "level-label"]
+                for a, b in zip(levels, labels):
+                    self.assertAlmostEqual(a, b)
+                y = [ax.transData.transform((0, v))[1] for v in levels]
+                zero = ax.transData.transform((0, 0))[1]
+                for line in ax.lines:
+                    if line.get_gid() == "break":
+                        for point in line.get_xydata():
+                            mark = line.get_transform().transform(point)[1]
+                            self.assertTrue(zero < mark < min(y) or max(y) < mark < zero)
+                self.assertGreater(y[0]-y[-1], .4*ax.bbox.height)
+                self.assertAlmostEqual((y[0]-y[1])/(y[1]-y[2]), 2)

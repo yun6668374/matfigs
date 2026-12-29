@@ -95,7 +95,7 @@ jobs:
           test "$(sha256sum *.zip | cut -d' ' -f1)" = "$DIGEST"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" *.zip *.zip.sha256 -R "$GITHUB_REPOSITORY" \
-            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 energy，从 VASP 目录或物种表配平单产物反应，绘制形成能级图、分段总能对比图及表格柱图。请先核对物种、反应式和参考能，化合物前驱体对应反应能。累计支持普通与全部能带、总态密度、元素与轨道投影、总态与分波组合、能带与总态密度两联、OSZICAR 能量变化、吸收谱、反射谱、四联图、磁构型相对能量、局域磁矩、体积、周期键长键角、优化收敛、周期自旋排列和磁性批量出图。每次输出 PPT 或 paper 一种风格。提交 $GITHUB_SHA。
+            --verify-tag --title "matfigs $GITHUB_REF_NAME" --notes "新增 energy --mag-dir 同轴叠加磁构型能级，--compare-product 按各自化学式叠加其他产物形成能。对齐使用组内能差，请核实产物对应的磁态。支持从 VASP 目录或物种表配平单产物反应，绘制形成能级图、分段总能对比图及表格柱图。请先核对物种、反应式和参考能，化合物前驱体对应反应能。累计支持普通与全部能带、总态密度、元素与轨道投影、总态与分波组合、能带与总态密度两联、OSZICAR 能量变化、吸收谱、反射谱、四联图、磁构型相对能量、局域磁矩、体积、周期键长键角、优化收敛、周期自旋排列和磁性批量出图。每次输出 PPT 或 paper 一种风格。提交 $GITHUB_SHA。
           从源码安装时在含 pyproject.toml 的目录运行 python -m pip install .，再用 matfigs doctor 自检。离线 ZIP 直接使用下方脚本命令。
           已测 Ubuntu 24.04，无网无显示。运行基线为 Python 3.12、NumPy 1.26.4、Matplotlib 3.8.4。需自备这些依赖，中文字体可选。绘制能带需要与路径匹配的 EIGENVAL，四联图也支持路径 vasprun.xml。自动网格不能替代能带路径。未在实际超算测试，详见包内 README。
           解压并查看帮助
@@ -106,6 +106,7 @@ jobs:
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py --help
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py energy ./runs --check
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py energy ./runs --plot levels --style ppt -o levels.png
+          python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py energy ./runs --plot levels --mag-dir ./mag --style ppt -o levels-mag.png
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py energy ./runs --plot balance --style paper -o balance.pdf
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --check
           python3 matfigs-$GITHUB_REF_NAME-portable/matfigs.py mag ./mag --plots moments --check
@@ -169,6 +170,8 @@ jobs:
           python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--orbitals'
           python3 "${archive%.zip}/matfigs.py" dos --help | grep -F -- '--combined'
           python3 "${archive%.zip}/matfigs.py" energy --help | grep -F -- '--mu'
+          python3 "${archive%.zip}/matfigs.py" energy --help | grep -F -- '--mag-dir'
+          python3 "${archive%.zip}/matfigs.py" energy --help | grep -F -- '--compare-product'
           python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- '--case'
           python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- '--component'
           python3 "${archive%.zip}/matfigs.py" mag --help | grep -F -- 'moments'

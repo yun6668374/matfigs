@@ -200,6 +200,8 @@ def _outcar(r, stream, projection=None, *, cell=None, history=None):
                 r.energy = _float(match[1])
                 if history:
                     history[-1][1]["E0"] = r.energy
+        if re.match(r"^\s*SYSTEM\s*=", line):
+            r.params.setdefault("OUTCAR_SYSTEM", line.split("=", 1)[1].strip())
         if "ions per type" in line:
             r.counts = list(map(int, line.split("=")[1].split()))
         if "TITEL" in line:
@@ -270,6 +272,8 @@ def _xml(r, stream, *, cell=None, history=None):
             if node.tag in ("incar", "parameters"):
                 for item in node.iter():
                     key = item.get("name")
+                    if key == "SYSTEM" and item.text:
+                        r.params.setdefault("XML_SYSTEM", item.text.strip())
                     if key in KEYS and item.text:
                         r.params[key] = item.text.strip()
             elif node.tag == "atominfo":

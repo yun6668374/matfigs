@@ -4,6 +4,7 @@ from fractions import Fraction
 import math
 import re
 
+from .mag_levels import Level, Overlay, align
 from .energy import Bar, analyze, composition
 from .mag import _open, _read, _signature, _file, SOURCES
 
@@ -15,6 +16,7 @@ class Reaction:
     coeff: list
     method: str
     name: str = ""
+    overlay: Overlay | None = None
 
     @property
     def formation(self):
@@ -64,23 +66,24 @@ def balance(left, right):
     return coeff
 
 
-def solve(rows, product=None, reactants=()):
-    def select(key):
-        matches = ([r for r in rows if key == r.name] or [r for r in rows if key == r.formula]
-                   or [r for r in rows if key == r.formula.split("(")[0]])
-        if len(matches) != 1:
-            raise ValueError(f"{key} 无唯一匹配，请从 {[r.name for r in rows]} 选择")
-        return matches[0]
+def select(rows, key):
+    matches = ([r for r in rows if key == r.name] or [r for r in rows if key == r.formula]
+               or [r for r in rows if key == r.formula.split("(")[0]])
+    if len(matches) != 1:
+        raise ValueError(f"{key} 无唯一匹配，请从 {[r.name for r in rows]} 选择")
+    return matches[0]
 
+
+def solve(rows, product=None, reactants=()):
     if product:
-        target = select(product)
+        target = select(rows, product)
     else:
         compounds = [r for r in rows if len(r.counts) > 1]
         if len(compounds) != 1:
             raise ValueError(f"无法唯一确定产物，请用 --product 指定 {[r.name for r in rows]}")
         target = compounds[0]
     if reactants:
-        left = [select(k) for k in reactants]
+        left = [select(rows, k) for k in reactants]
     else:
         left = [r for r in rows if r is not target and len(r.counts) == 1
                 and r.counts.keys() <= target.counts.keys()]
@@ -92,6 +95,40 @@ def solve(rows, product=None, reactants=()):
         raise ValueError("反应配平需要各物种的每式单元总能")
     coeff = balance([r.counts for r in left], target.counts)
     return Reaction(target, left, coeff, target.method)
+
+
+def add_products(result, rows, keys):
+    """Balance each compound independently, sharing the elemental reference pool."""
+    if not result.formation:
+        raise ValueError("跨产物比较需要以组成单质为参考的形成能")
+    main = result.product
+    current = result.overlay or Overlay(main.name, (Level(main.name, result.change, None, main.formula),))
+    levels = list(current.levels)
+    used = [*result.reactants, main]
+    pool = {next(iter(r.counts)): r for r in result.reactants}
+    for key in keys:
+        target = select(rows, key)
+        if target is main or any(v.name == target.name and v.formula for v in levels):
+            raise ValueError(f"重复产物 {key}")
+        if len(target.counts) < 2:
+            raise ValueError(f"{key} 需要化合物及完整组成")
+        refs = []
+        for element in target.counts:
+            if element not in pool:
+                options = [r for r in rows if set(r.counts) == {element}]
+                if len(options) != 1:
+                    raise ValueError(f"{key} 的 {element} 单质参考缺失或不唯一")
+                pool[element] = options[0]
+                used.append(options[0])
+            refs.append(pool[element])
+        other = Reaction(target, refs, balance([r.counts for r in refs], target.counts), target.method)
+        used.append(target)
+        levels.append(Level(target.name, other.change, None, target.formula))
+        terms = " + ".join(f"{c} {r.formula}" for c, r in zip(other.coeff, refs))
+        print(f"{terms} → {target.formula}  {other.change:.12g} eV/f.u.  {other.per_atom:.12g} eV/atom")
+    result.overlay = Overlay(current.reference, tuple(levels))
+    print("各产物按自身式单元计，不能据横线高低判断不同组成的相稳定性")
+    return used
 
 
 def verify(runs):
@@ -141,11 +178,17 @@ def read_reaction(args):
     path = args.source
     runs = {}
     hints = {}
+    magnetic = getattr(args, "mag_dir", None)
     if path.is_dir():
+        exclude = magnetic.resolve() if magnetic and magnetic.resolve().is_relative_to(path.resolve()) else None
+        if exclude == path.resolve():
+            raise ValueError("请分别指定反应物种目录与磁构型目录")
         if args.unit or args.column:
             raise ValueError("目录自动读取 E0，--unit 和 --column 仅用于表格")
         rows = []
         for folder in sorted([path, *(p for p in path.rglob("*") if p.is_dir())]):
+            if exclude and folder.resolve().is_relative_to(exclude):
+                continue
             if not any(_file(folder, s) for s in SOURCES):
                 continue
             key = folder.relative_to(path).as_posix()
@@ -205,4 +248,10 @@ def read_reaction(args):
     print("反应物", f"{result.total:.12g}", "产物", result.product.formula, result.product.delta,
           "形成能" if result.formation else "反应能", f"{result.change:.12g} eV/f.u.",
           f"{result.per_atom:.12g} eV/atom")
+    if magnetic:
+        result.overlay = align(result, magnetic, args.mag_reference, runs.get(result.product.name))
+    if getattr(args, "compare_product", None):
+        selected = add_products(result, rows, args.compare_product)
+        if runs:
+            result.method = verify([runs[r.name] for r in selected])
     return result

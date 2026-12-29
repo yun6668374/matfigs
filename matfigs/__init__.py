@@ -1,2 +1,2 @@
 """Headless VASP band, DOS, magnetic energies, energy history and optical plots."""
-__version__ = "0.21.0"
+__version__ = "0.22.0"

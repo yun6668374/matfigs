@@ -217,6 +217,24 @@ def check(root, launcher):
     table.write_text("formula,energy,unit\nLi,-2,eV/fu\nF2,-4,eV/fu\nLiF,-5,eV/fu\n", encoding="utf8")
     assert "-1 eV/f.u." in run("energy", table, "--plot", "levels", "-o", "levels.png")
     run("energy", table, "--plot", "balance", "--style", "paper", "-o", "balance.pdf")
+    magnetic = root / "mag test"
+    for name, value in (("stripe", "-5"), ("spiral", "-5.1")):
+        case = magnetic / name
+        case.mkdir(parents=True)
+        (case / "POSCAR").write_text("test\n1\n1 0 0\n0 1 0\n0 0 1\nLi F\n1 1\n")
+        (case / "OSZICAR").write_text(f"1 F= -5 E0= {value}\n")
+    overlay = ("energy", table, "--mag-dir", magnetic, "--mag-reference", "stripe")
+    assert "-1.1 eV/f.u." in run(*overlay, "--check")
+    run(*overlay, "--style", "ppt", "-o", "aligned.png")
+    run(*overlay, "--style", "paper", "-o", "aligned.pdf")
+    run(*overlay, "--plot", "balance", "--check", ok=False)
+    run("energy", table, "--mag-dir", magnetic, "--check", ok=False)
+    table.write_text("formula,energy,unit\nNa,-1,eV/atom\nO2,-4,eV/fu\nK,-2,eV/atom\n"
+                     "NaKO,-8,eV/fu\nK2O,-8,eV/fu\n", encoding="utf8")
+    compare = ("energy", table, "--product", "NaKO", "--compare-product", "K2O")
+    assert "-2 eV/f.u." in run(*compare, "--style", "ppt", "-o", "products.png")
+    run(*compare, "--style", "paper", "-o", "products.pdf")
+    run(*compare, "--plot", "bars", "--check", ok=False)
     print("Smoke tests passed")
 
 

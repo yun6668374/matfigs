@@ -58,6 +58,40 @@ python matfigs.py energy species.csv --plot levels --check
 python matfigs.py energy species.csv --plot balance --product salt --reactant metal --reactant gas --species "gas=Cl2(g)" -o totals.png
 ```
 
+### 叠加磁构型能级
+
+在 `energy --plot levels` 后加 `--mag-dir`。原图反应物零点和产物能量保持不变。在原图同一纵轴上按对齐后的能量（eV/f.u.）绘制水平线。当磁构型能级都在零点同一侧，且最近能级到零点的距离至少是非零能级跨度的三倍时，自动压缩中间空白区。纵轴和箭头的双斜线标明断口。构型区仍使用线性刻度，线间距与能差成正比。仍然密集的标签用同色引导线错开，同能构型在相同高度分段着色。相对能差（meV/f.u.）见终端输出。省略参数时沿用原图。
+
+```sh
+python matfigs.py energy ./runs --mag-dir ./mag --check
+python matfigs.py energy ./runs --plot levels --mag-dir ./mag --style ppt -o levels-mag.png
+python matfigs.py energy ./runs --plot levels --mag-dir ./mag --style paper -o levels-mag.pdf
+```
+
+1. 磁目录下每个构型一个子目录，至少两个有可比末步 E0 的构型。支持常见磁序名、自定义目录名及其下的 static、relax 等计算目录。每个标签应对应一个计算。磁目录在反应目录内时，扫描物种会跳过它。
+2. 按产物 SYSTEM 唯一匹配构型标签。若无法判定或使用物种表，先确认基准与产物的物相、磁态一致，再指定 `--mag-reference stripe` 等实际标签。不会默认选最低能。标签不能证明实际收敛到该磁序。
+3. 各构型 E0 按胞内式单元数换算到产物的化学式。取磁目录内各构型相对基准的能量差，加到原形成能或反应能上。例如形成能为 −2 eV/f.u.，某构型比基准低 50 meV/f.u.，对齐后为 −2.05 eV/f.u.。
+4. 对齐结果是组内能差的转移估计。组成或已知泛函、U、赝势等冲突会阻止绘制。静态产物和磁目录间的网格、展宽或弛豫设置差异在终端提示。需核实这些差异对相对能量的影响。表格输入还需自行确认计算方法。仅适用于 levels。
+
+### 同图比较其他化合物
+
+用 `--product` 指定主产物，再用 `--compare-product` 选择同一物种表或计算目录中的其他产物，可重复。以下合成数据保存为 `products.csv`。
+
+```csv
+formula,energy,unit,method
+Na,-1,eV/atom,synthetic
+O2,-4,eV/fu,synthetic
+K,-2,eV/atom,synthetic
+NaKO,-8,eV/fu,synthetic
+K2O,-8,eV/fu,synthetic
+```
+
+```sh
+python matfigs.py energy products.csv --product NaKO --compare-product K2O --plot levels -o phases.png
+```
+
+图中反应式和箭头对应主产物。每种化合物分别配平，使用各自单质组合为零点，相同元素复用相同参考。示例中两条线分别为 −3 和 −2 eV/f.u.。每条数值均按该产物自己的化学式计量，不能按横线高低判断不同组成的相稳定性。新增元素必须有唯一的单质参考。可与 `--mag-dir` 合用，磁构型只对应主产物。
+
 ## 能量表柱图
 
 将下面的合成数据保存为 `energies.csv`。每行是一个体系，`energy` 填该行注明单位的总能。示例参考值只用于演示算式。
@@ -330,9 +364,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.21.0-portable.zip.sha256
-unzip matfigs-v0.21.0-portable.zip
-cd matfigs-v0.21.0-portable
+sha256sum -c matfigs-v0.22.0-portable.zip.sha256
+unzip matfigs-v0.22.0-portable.zip
+cd matfigs-v0.22.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help

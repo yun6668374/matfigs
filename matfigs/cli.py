@@ -242,6 +242,10 @@ def main():
     energy.add_argument("source", type=Path)
     energy.add_argument("--plot", choices=["levels", "balance", "bars"],
                         help="能级差、反应两侧总能、普通表格柱图。目录默认 levels，表格默认 bars")
+    energy.add_argument("--compare-product", action="append", default=[],
+                        help="levels 叠加同一输入中的其他产物，按各自化学式配平，可重复")
+    energy.add_argument("--mag-dir", type=Path, help="levels 叠加磁构型目录内的相对能级")
+    energy.add_argument("--mag-reference", help="产物对应的磁构型标签，默认匹配产物 SYSTEM")
     energy.add_argument("--product-name", default="", help="中文形成能标题中的产物名称")
     energy.add_argument("--product", help="产物标签、相对目录或唯一化学式")
     energy.add_argument("--reactant", action="append", default=[], help="反应物标签，可重复指定")
@@ -275,7 +279,12 @@ def main():
             band.error(f"请提供已有目录或 EIGENVAL 文件，收到 {source}")
     try:
         if args.command == "energy":
-            reaction = args.product_name or args.product or args.reactant or args.species or source.is_dir()
+            if args.mag_reference is not None and not args.mag_dir:
+                raise ValueError("--mag-reference 需同时指定 --mag-dir")
+            if (args.mag_dir or args.compare_product) and args.plot not in (None, "levels"):
+                raise ValueError("--mag-dir 和 --compare-product 仅适用于 --plot levels")
+            reaction = (args.mag_dir or args.compare_product or args.product_name or
+                        args.product or args.reactant or args.species or source.is_dir())
             plot = args.plot or ("levels" if reaction else "bars")
             if plot != "bars":
                 if args.reference or args.mu or args.norm or args.output_unit != "eV":
