@@ -263,12 +263,14 @@ def main():
     dest.add_argument("--check", action="store_true", help="只核对数值")
     polar = commands.add_parser("polar", help="畸变路径上的相对极化", allow_abbrev=False)
     polar.add_argument("source", type=Path)
-    polar.add_argument("--axis", required=True, nargs=3, type=int, help="晶轴 u v w")
+    polar.add_argument("--axis", nargs=3, type=int, help="晶轴 u v w")
     polar.add_argument("--reference", type=float, default=0., help="参考畸变百分数，默认 0")
     polar.add_argument("--point", action="append", nargs=2, metavar=("PERCENT", "PATH"),
                        help="逐点指定畸变百分数和目录或输出文件")
     polar.add_argument("--expect", type=float, nargs="+", help="检查应有的畸变百分数")
-    polar.add_argument("--plot", choices=["polarization", "energy"], default="polarization")
+    polar.add_argument("--plots", help="逗号分隔 polarization,energy,gap")
+    polar.add_argument("--all", action="store_true")
+    polar.add_argument("--plot", choices=["polarization", "energy", "gap"])
     polar.add_argument("--energy-kind", choices=["sigma", "free", "without"])
     polar.add_argument("--energy-reference", type=float, help="能量零点畸变百分数，默认采样最低能")
     polar.add_argument("--formula-units", type=int, help="每胞化学式单元数，默认按离子数最大公约数")
@@ -276,7 +278,8 @@ def main():
     polar.add_argument("--style", action="append", choices=["ppt", "paper"])
     dest = polar.add_mutually_exclusive_group(required=True)
     dest.add_argument("-o", "--output", type=Path)
-    dest.add_argument("--check", action="store_true", help="仅打印极化与分支明细")
+    dest.add_argument("--outdir", type=Path)
+    dest.add_argument("--check", action="store_true", help="仅打印所选分析")
     args = parser.parse_args()
     os.environ["MPLBACKEND"] = "Agg"
     if args.command == "doctor":
@@ -296,17 +299,42 @@ def main():
     try:
         if args.command == "polar":
             from .polar import analyze, report
-            path = analyze(source, args.axis, args.reference, args.point, args.expect)
-            report(path)
-            energy = None
-            if args.plot == "energy":
+            from .polar import gap_path
+            choices = ["polarization", "energy", "gap"]
+            batch = args.all or args.plots is not None
+            plots = choices if args.all else (args.plots.split(",") if batch else [args.plot or "polarization"])
+            if (args.all and args.plots is not None or len(set(plots)) != len(plots)
+                    or not set(plots) <= set(choices) or batch and args.plot is not None):
+                raise ValueError("请选择 --plot、--plots 或 --all，图种必须有效且唯一")
+            if not args.check and batch != bool(args.outdir):
+                raise ValueError("批量用 --outdir，单图用 -o")
+            inputs = args.reference, args.point, args.expect
+            path = gap = energy = None
+            if "gap" in plots:
+                gap = gap_path(source, *inputs)
+            if set(plots) - {"gap"}:
+                if not args.axis:
+                    raise ValueError("极化与能量关系图需要 --axis")
+                path = analyze(source, args.axis, *inputs)
+                if gap is not None and not all(gap.y > 0):
+                    print("警告：存在无隙或带隙未定点，不能据此确认 Berry 极化分支有效", file=sys.stderr)
+                report(path)
+            if "energy" in plots:
                 from .polar import energy_path
                 energy = energy_path(path, args.energy_kind, args.formula_units, args.energy_reference)
             elif any(v is not None for v in (args.energy_kind, args.formula_units, args.energy_reference)):
                 raise ValueError("能量参数仅用于 polar --plot energy")
-            if args.output:
+            if not args.check:
                 from .polar_plot import render
-                render(path, args.output, style, args.label, energy)
+                outputs = [args.output or args.outdir / f"{name}.png" for name in plots]
+                for output in outputs:
+                    if output.exists():
+                        raise ValueError(f"文件已存在 {output}")
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                for name, output in zip(plots, outputs):
+                    render(gap if name == "gap" else path, output, style, args.label,
+                           energy if name == "energy" else None)
+                    print(f"{style} → {output}")
             return
         if args.command == "energy":
             if args.mag_reference is not None and not args.mag_dir:

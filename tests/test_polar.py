@@ -126,3 +126,50 @@ class PolarTests(unittest.TestCase):
             f.write("p[ion]=(1 2 3)")
         with self.assertRaisesRegex(ValueError, "elc"):
             self.read()
+
+
+class GapTests(unittest.TestCase):
+    def test_sampling(self):
+        from matfigs.polar import gap_path
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for x, occ, edge in [(3, 2, 3), (9, 1.8, 2), (45, 2, -1)]:
+                folder = root / str(x)
+                folder.mkdir()
+                (folder / "EIGENVAL").write_text(
+                    "1 1 1 1\na\nb\nc\nX\n2 2 2\n"
+                    f"0 0 0 .5\n1 0 {occ}\n2 4 {2-occ}\n"
+                    f".5 0 0 .5\n1 -2 2\n2 {edge} 0\n")
+            p = gap_path(root, 3)
+            np.testing.assert_allclose(p.y, [3, np.nan, 0])
+            with self.assertRaises(ValueError):
+                gap_path(root, 3, expect=[5])
+            (root / "9/EIGENVAL").write_text("broken")
+            with self.assertRaises(ValueError):
+                gap_path(root, 3)
+
+    def test_spinor_outcar_and_compressed_eigenval(self):
+        import gzip
+        from matfigs.polar import gap_path
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for x in (0, 10):
+                folder = root / str(x)
+                folder.mkdir()
+                (folder / "OUTCAR").write_text(
+                    "LSORBIT = T\nNKPTS = 1 NBANDS= 2\nNELECT = 1\nE-fermi : 0\n"
+                    "band No. band energies occupation\n1 -1 1\n2 1 0\n")
+            with gzip.open(root / "10/EIGENVAL.gz", "wt") as f:
+                f.write("1 1 1 1\na\nb\nc\nX\n1 1 2\n0 0 0 1\n1 -1 1\n2 1.00001 0\n")
+            np.testing.assert_allclose(gap_path(root).y, [2, 2.00001], rtol=1e-9)
+
+    def test_crossing_and_normalized(self):
+        from matfigs.polar import eigen_gap
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "EIGENVAL"
+            file.write_text("1 1 1 1\na\nb\nc\nX\n2 2 2\n"
+                            "0 0 0 .5\n1 -3 2\n2 -1 2\n"
+                            ".5 0 0 .5\n1 1 0\n2 3 0\n")
+            self.assertEqual(eigen_gap(file)[0], 0)
+            file.write_text("1 1 1 1\na\nb\nc\nX\n2 1 2\n0 0 0 1\n1 0 1\n2 2 0\n")
+            self.assertEqual(eigen_gap(file)[0], 2)

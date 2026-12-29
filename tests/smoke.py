@@ -243,12 +243,16 @@ def check(root, launcher):
             "direct lattice vectors\n2 0 0\n0 3 0\n0 0 4\n"
             f"p[ion]=(0 0 0)\np[elc]=(0 0 {d})\n"
             f"ions per type = 2 4\nenergy(sigma->0) = {d*d}\n")
+        (folder / "EIGENVAL").write_text(
+            f"6 6 1 1\na\nb\nc\nX\n2 1 2\n0 0 0 1\n1 0 2\n2 {1+d} 0\n")
     opts = ("polar", polar, "--axis", "0", "0", "1")
     assert "40.054415850" in run(*opts, "-o", "polar.png")
     run(*opts, "--style", "paper", "-o", "polar.pdf")
     assert "180.000000000" in run(*opts, "--plot", "energy", "-o", "relation.png")
     run(*opts, "--plot", "energy", "--style", "paper", "-o", "relation.pdf")
     run(*opts, "--style", "ppt", "--style", "paper", "--check", ok=False)
+    assert "Eg=0.700000" in run(*opts, "--all", "--style", "ppt", "--outdir", "set")
+    run("polar", polar, "--plot", "gap", "--style", "paper", "-o", "gap.pdf")
     print("Smoke tests passed")
 
 

@@ -1,6 +1,6 @@
 # matfigs
 
-在无显示环境中读取 VASP 输出或用户能量表，生成 PNG 或 PDF。每次只渲染一种风格，mag 可批量写图，默认中文 PPT，`--style paper` 选英文论文风。相对路径以调用目录为准，含空格的路径请加引号。
+在无显示环境中读取 VASP 输出或用户能量表，生成 PNG 或 PDF。每次只渲染一种风格，mag 和 polar 可批量写图，默认中文 PPT，`--style paper` 选英文论文风。相对路径以调用目录为准，含空格的路径请加引号。
 
 ## 从源码安装
 
@@ -364,9 +364,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.24.0-portable.zip.sha256
-unzip matfigs-v0.24.0-portable.zip
-cd matfigs-v0.24.0-portable
+sha256sum -c matfigs-v0.25.0-portable.zip.sha256
+unzip matfigs-v0.25.0-portable.zip
+cd matfigs-v0.25.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help
@@ -534,3 +534,19 @@ python matfigs.py polar runs --plot energy --axis 0 0 1 --style paper -o relatio
 沿用上面的固定晶胞 Berry 路径。每个结构取同一 OUTCAR 或 OUTCAR.gz 最后一次 p[ion]、p[elc] 和对应步的能量汇总。按畸变排序连接计算点，保留折返与端点差，不拟合或外推。用 --expect 列出应有点才能确证缺点，非对称采样会提示。请确认路径绝缘、各步收敛、赝势、截断能、k 网格和展宽等设置一致。
 
 全路径依次优先选共同可用的 sigma（energy(sigma->0)）、without（energy without entropy）、free（TOTEN），可用 --energy-kind 指定其一。--reference 指定极化零点，默认 0%。能量默认减去采样最低值，可用 --energy-reference 指定已采样畸变百分数。差值乘 1000 再除以每胞化学式单元数，得 meV/f.u.。默认按 ions per type 最大公约数约简，缺失或需不同化学式口径时用 --formula-units 指定正整数。请核对分类型计数能否代表化学组成。
+
+## 带隙与畸变
+
+```sh
+python matfigs.py polar runs --plot gap --expect -30 0 15 70 --check
+python matfigs.py polar runs --plot gap --style ppt -o gap.png
+python matfigs.py polar runs --plot gap --style paper -o gap.pdf
+python matfigs.py polar runs --axis 0 0 1 --all --outdir figures
+python matfigs.py polar runs --axis 0 0 1 --plots polarization,gap --style paper --outdir selected
+```
+
+单画带隙无需 Berry 偶极或晶轴。沿用畸变百分数、--point 和 --reference（默认 0，需实际采样）。各目录优先 EIGENVAL，缺失时用 OUTCAR 最后一个 E-fermi 后的完整能级占据表，均可 gzip。请用同一步静态计算结果，核对收敛、组成、泛函、自旋、网格与展宽。程序比较电子数、通道数和可读的 OUTCAR 方法信息，不能证明同目录文件来自同一次计算。KPOINTS 自动网格仅供标注。
+
+按全部列出的 k 点（含零权点）和自旋取最低空态减最高占据态，单位 eV。单通道结合电子数与旋量标志识别满占据 1 或 2，旋量计算请保留含 LSORBIT 或 LNONCOLLINEAR 的 OUTCAR。距空或满占据超过 1e-6 的部分占据可能源于金属性或展宽，断线并在图底标叉，全部未定时停止。整数占据下每通道占据带数随 k 变化、带边接触或重叠记零。有限采样有隙不能证明全布里渊区绝缘。
+
+批量按目录配对，输出所选风格的 PNG。含极化时需固定晶胞、绝缘路径与 --axis。若带隙提示金属或未定，请先核查极化的适用性。

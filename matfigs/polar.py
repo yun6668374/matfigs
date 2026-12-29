@@ -57,14 +57,14 @@ def vector(line):
     return v
 
 
-def read_point(file):
+def read_point(file, metadata_only=False):
     cell = ion = elc = None
     info = {}
     species = []
     opener = gzip.open if file.suffix == ".gz" else open
     with opener(file, "rt", errors="replace") as stream:
         for line in stream:
-            if "direct lattice vectors" in line:
+            if not metadata_only and "direct lattice vectors" in line:
                 new = np.array([vector(stream.readline()) for _ in range(3)])
                 if cell is not None and not np.allclose(cell, new, atol=1e-6, rtol=1e-6):
                     raise ValueError("晶格在计算中变化，请选择固定晶胞的极化结果")
@@ -77,7 +77,7 @@ def read_point(file):
                     info[key.strip()] = " ".join(value.split())
                 if key.strip() in ("GGA", "LHFCALC", "LDAU", "METAGGA", "LSORBIT", "LDAUTYPE", "ISPIN", "LNONCOLLINEAR"):
                     info[key.strip()] = value.split()[0].strip(".") if value.strip() else ""
-            if "p[" in line:
+            if not metadata_only and "p[" in line:
                 m = re.search(r"p\[(ion|elc)\]\s*=\s*\(([^)]*)\)", line)
                 if not m:
                     if "p[ion]" in line or "p[elc]" in line:
@@ -91,6 +91,8 @@ def read_point(file):
                     elc = vector(m[2])
     if species:
         info["TITEL"] = species
+    if metadata_only:
+        return info
     if cell is None or abs(np.linalg.det(cell)) < 1e-10:
         raise ValueError("缺少有效晶格 direct lattice vectors")
     if ion is None or elc is None:
@@ -98,12 +100,7 @@ def read_point(file):
     return cell, ion + elc, info
 
 
-def analyze(root, axis, reference=0, points=None, expect=None):
-    axis = np.asarray(axis, dtype=int)
-    divisor = math.gcd(*axis.tolist())
-    if not divisor:
-        raise ValueError("晶轴不能为零")
-    axis = axis // divisor
+def path_entries(root, reference, points, expect, source):
     if points:
         entries = [(float(x), Path(root) / name) for x, name in points]
     else:
@@ -113,7 +110,7 @@ def analyze(root, axis, reference=0, points=None, expect=None):
                 continue
             x = distortion(f)
             if x is None:
-                if any((f / n).exists() for n in ("OUTCAR", "OUTCAR.gz")):
+                if any((f / n).exists() for n in (source, source+".gz", "OUTCAR", "OUTCAR.gz")):
                     raise ValueError(f"{f} 畸变未知，请用 --point 列出各点")
                 continue
             entries.append((x, f))
@@ -127,6 +124,16 @@ def analyze(root, axis, reference=0, points=None, expect=None):
     if reference not in x or len(x) < 2:
         raise ValueError(f"至少需要两点且需包含参考态 {reference}% ，已找到 {x}")
     ref = list(x).index(reference)
+    return entries, x, ref
+
+
+def analyze(root, axis, reference=0, points=None, expect=None):
+    axis = np.asarray(axis, dtype=int)
+    divisor = math.gcd(*axis.tolist())
+    if not divisor:
+        raise ValueError("晶轴不能为零")
+    axis = axis // divisor
+    entries, x, ref = path_entries(root, reference, points, expect, "OUTCAR")
     files, data, known = [], [], {}
     cell = None
     for v, folder in entries:
@@ -252,3 +259,161 @@ def energy_path(p, kind, units, reference):
         print(f"{x:g} {pol:.9f} {e:.12g} {de:.9f}")
     print(f"末端减首端 {y[-1]-y[0]:.9g} meV/f.u.")
     return y
+
+@dataclass
+class GapPath:
+    x: np.ndarray
+    y: np.ndarray
+    ref: int
+    sampling: str
+
+
+def outcar_levels(file, meta):
+    opener = gzip.open if file.suffix == ".gz" else open
+    blocks = []
+    nk = nb = ne = None
+    with opener(file, "rt", errors="replace") as stream:
+        for line in stream:
+            if "NKPTS" in line and "NBANDS" in line:
+                nk, nb = map(int, re.findall(r"(?:NKPTS|NBANDS)\s*=\s*(\d+)", line))
+            if "NELECT" in line and "=" in line:
+                ne = float(line.split("=")[1].split()[0])
+            if "E-fermi" in line:
+                blocks = []
+            if "band No." in line and "occupation" in line and nb:
+                block = []
+                for i in range(nb):
+                    index, energy, occ = next(stream).split()
+                    if int(index) != i+1:
+                        raise ValueError("带序号异常")
+                    block.append([float(energy), float(occ)])
+                blocks.append(block)
+    spinor = any(meta.get(k) == "T" for k in ("LSORBIT", "LNONCOLLINEAR"))
+    channels = 1 if spinor else int(meta.get("ISPIN", 1))
+    if not nk or not nb or not ne or len(blocks) != nk*channels:
+        raise ValueError("缺少完整末步能级与占据表")
+    a = np.array(blocks).reshape(channels, nk, nb, 2).transpose(1, 2, 3, 0)
+    if not np.isfinite(a).all():
+        raise ValueError("非有限能级或占据")
+    return classify(file, a.reshape(nk, nb, -1), ne, None, spinor)
+
+
+def eigen_gap(file, spinor=False):
+    opener = gzip.open if file.suffix == ".gz" else open
+    with opener(file, "rt", errors="replace") as stream:
+        channels = int(stream.readline().split()[-1])
+
+        for _ in range(4):
+            stream.readline()
+        electrons, nk, nb = stream.readline().split()
+        ne, nk, nb = float(electrons), int(nk), int(nb)
+        if channels not in (1, 2) or min(nk, nb) < 1 or not np.isfinite(ne) or ne <= 0:
+            raise ValueError("EIGENVAL 头部无效")
+        rows = (line.replace("D", "E").split() for line in stream if line.strip())
+        weights = []
+        raw = np.empty((nk, nb, channels*2))
+        for block in raw:
+            k = np.asarray(next(rows), float)
+            if k.shape != (4,) or not np.isfinite(k).all() or k[3] < 0:
+                raise ValueError("k 点或权重无效")
+            weights.append(k[3])
+            for j, band in enumerate(block, 1):
+                row = next(rows)
+                if len(row) != 1+2*channels or int(row[0]) != j:
+                    raise ValueError(f"第 {j} 带缺能量或占据")
+                band[:] = row[1:]
+        if next(rows, None) or not np.isfinite(raw).all():
+            raise ValueError("多余数据或非有限值")
+    return classify(file, raw, ne, weights, spinor)
+
+
+def classify(file, raw, ne, weights, spinor):
+    nk, nb, width = raw.shape
+    channels = width // 2
+    energy, occ = np.split(raw, 2, axis=2)
+    counts = occ.sum(axis=(1, 2))
+    mean = np.average(counts, weights=weights) if weights and sum(weights) else counts.mean()
+    tol = max(.0001, nb*channels*1e-6)
+    cap = 1
+    if weights is None:
+        cap = 1 if channels == 2 or spinor else 2
+    elif abs(mean-ne) > tol:
+        if spinor or channels != 1 or abs(2*mean-ne) > tol:
+            raise ValueError(f"加权占据 {mean:g} 与电子数 {ne:g} 不符")
+    elif channels == 1 and not spinor:
+        cap = 2
+    filled = abs(occ-cap) <= 1e-6
+    empty = abs(occ) <= 1e-6
+    if weights is None and (filled | empty).all() and np.ptp(counts) == 0 and abs(mean-ne) > tol:
+        raise ValueError(f"OUTCAR 占据 {mean:g} 与电子数 {ne:g} 不符")
+    if not (filled | empty).all():
+        gap, status = np.nan, "部分占据，可能金属或展宽，带隙未定"
+    elif np.any(np.ptp(filled.sum(axis=1), axis=0)):
+        gap, status = 0., "占据带数变化，金属性"
+    elif not filled.any() or not empty.any():
+        raise ValueError("缺已占据或未占据能带")
+    else:
+        v, c = energy[filled].max(), energy[empty].min()
+        gap = max(0., c-v)
+        status = f"VBM={v:.6f} CBM={c:.6f} eV " + ("有隙" if gap else "接触或重叠")
+    print(f"{file} nk={nk} nb={nb} channels={channels} ne={ne:g} "
+          f"occ={occ.min():g}..{occ.max():g} {status} Eg={gap:.6f} eV")
+    return gap, (ne, channels), nk
+
+
+def gap_path(root, reference=0, points=None, expect=None):
+    entries, x, ref = path_entries(root, reference, points, expect, "EIGENVAL")
+    gaps, seen, sizes, known, grids = [], set(), set(), {}, set()
+    for v, folder in entries:
+        if points and distortion(folder, explicit=True) not in (None, v):
+            raise ValueError(f"{folder} 畸变冲突")
+        file = folder
+        if folder.is_dir():
+            candidates = [folder / n for n in ("EIGENVAL", "EIGENVAL.gz") if (folder / n).is_file()]
+            if not candidates:
+                candidates = [folder / n for n in ("OUTCAR", "OUTCAR.gz") if (folder / n).is_file()]
+            if len(candidates) != 1:
+                raise ValueError(f"{v}% {folder} 需要唯一 EIGENVAL 或 OUTCAR（可 gzip）")
+            file = candidates[0]
+        if file.resolve() in seen:
+            raise ValueError(f"重复使用 {file}")
+        seen.add(file.resolve())
+        print(f"{v:g}% ", end="")
+        try:
+            out = file.parent / "OUTCAR"
+            if not out.exists():
+                out = out.with_suffix(".gz")
+            meta = read_point(out, metadata_only=True) if out.is_file() else {}
+            for name, value in meta.items():
+                if name in known and known[name] != value:
+                    raise ValueError(f"{name} 冲突 {known[name]} 与 {value}")
+                known[name] = value
+            if file.name in ("OUTCAR", "OUTCAR.gz"):
+                gap, key, nk = outcar_levels(file, meta)
+            else:
+                spinor = any(meta.get(k) == "T" for k in ("LSORBIT", "LNONCOLLINEAR"))
+                gap, key, nk = eigen_gap(file, spinor)
+            kfile = file.parent / "KPOINTS"
+            grid = None
+            if kfile.is_file():
+                with kfile.open(errors="replace") as stream:
+                    lines = [stream.readline().strip() for _ in range(4)]
+                if lines[1] == "0" and lines[2].lower().startswith(("g", "m")):
+                    dims = lines[3].split()[:3]
+                    if len(dims) == 3 and all(d.isdigit() for d in dims):
+                        grid = " × ".join(dims)
+            grids.add(grid)
+        except (IndexError, StopIteration, ValueError, EOFError) as exc:
+            raise ValueError(f"{file} 能级表不完整或无效 {exc}") from exc
+        if gaps and key != previous:
+            raise ValueError(f"{file} 电子数或通道数冲突 {previous} 与 {key}")
+        previous = key
+        sizes.add(nk)
+        gaps.append(gap)
+    if not np.isfinite(gaps).any():
+        raise ValueError("全部点带隙未定，请检查展宽与占据")
+    print("请核对各结构的组成、计算方法、收敛和 k 点采样可比性")
+    sampling = f"Nk = {nk}" if len(sizes) == 1 else "k"
+    if len(grids) == 1 and grid:
+        sampling = grid
+    return GapPath(x, np.array(gaps), ref, sampling)
