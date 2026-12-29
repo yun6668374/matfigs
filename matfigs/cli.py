@@ -261,6 +261,18 @@ def main():
     dest = energy.add_mutually_exclusive_group(required=True)
     dest.add_argument("-o", "--output", type=Path, help="新 PNG 或 PDF")
     dest.add_argument("--check", action="store_true", help="只核对数值")
+    polar = commands.add_parser("polar", help="畸变路径上的相对极化", allow_abbrev=False)
+    polar.add_argument("source", type=Path)
+    polar.add_argument("--axis", required=True, nargs=3, type=int, help="晶轴 u v w")
+    polar.add_argument("--reference", type=float, default=0., help="参考畸变百分数，默认 0")
+    polar.add_argument("--point", action="append", nargs=2, metavar=("PERCENT", "PATH"),
+                       help="逐点指定畸变百分数和目录或输出文件")
+    polar.add_argument("--expect", type=float, nargs="+", help="检查应有的畸变百分数")
+    polar.add_argument("--label", help="PPT 页眉")
+    polar.add_argument("--style", action="append", choices=["ppt", "paper"])
+    dest = polar.add_mutually_exclusive_group(required=True)
+    dest.add_argument("-o", "--output", type=Path)
+    dest.add_argument("--check", action="store_true", help="仅打印极化与分支明细")
     args = parser.parse_args()
     os.environ["MPLBACKEND"] = "Agg"
     if args.command == "doctor":
@@ -278,6 +290,14 @@ def main():
         elif not source.is_dir():
             band.error(f"请提供已有目录或 EIGENVAL 文件，收到 {source}")
     try:
+        if args.command == "polar":
+            from .polar import analyze, report
+            path = analyze(source, args.axis, args.reference, args.point, args.expect)
+            report(path)
+            if args.output:
+                from .polar_plot import render
+                render(path, args.output, style, args.label)
+            return
         if args.command == "energy":
             if args.mag_reference is not None and not args.mag_dir:
                 raise ValueError("--mag-reference 需同时指定 --mag-dir")

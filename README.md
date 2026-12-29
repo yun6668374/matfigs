@@ -364,15 +364,30 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.22.0-portable.zip.sha256
-unzip matfigs-v0.22.0-portable.zip
-cd matfigs-v0.22.0-portable
+sha256sum -c matfigs-v0.23.0-portable.zip.sha256
+unzip matfigs-v0.23.0-portable.zip
+cd matfigs-v0.23.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help
 ```
 
 本地回归环境为 Windows 11、Python 3.14.8、NumPy 2.5.5、Matplotlib 3.11.2。已在鸢算科技超算登录节点实测部署（无管理员权限，见文末部署实录），真实计算数据出图正常；其他超算环境未逐一实测。
+
+## 极化与畸变
+
+~~~bash
+python matfigs.py polar runs --axis 0 0 1 --expect -30 0 15 70 --check
+python matfigs.py polar runs --axis 0 0 1 --style ppt -o path.png
+python matfigs.py polar runs --axis 0 0 1 --style paper -o path.pdf
+python matfigs.py polar runs --axis 1 1 0 --point -5 "run A" --point 10 "run B" --reference 10 --check
+~~~
+
+按畸变百分数排序。自动读取子目录内 OUTCAR 或 OUTCAR.gz，支持 -30、+15、01_m030、zero、p015 或 POSCAR 首行 distortion -30% 等标记。也可以重复 --point 列出全部百分数与任意目录或文件名。默认参考为 0%，用 --reference 更改。重复点、缺参考、已识别目录缺输出会停止。非等距采样无法推断整目录缺失，请用 --expect 列出应有点。--label 自定义 PPT 页眉。
+
+--axis 是当前晶胞中沿 u a + v b + w c 的有向整数晶向，约为互素指标后计算轴向量子。使用同一固定晶格、同一计算方法的绝缘路径。取最后完整配对的 p[ion] + p[elc]（eÅ），按晶格基底逐分量扣除相邻整量子跳变，以参考点固定分支，再投影并乘 1602.176634 / 晶胞体积（Å³）。打印每点原始值、相对值、沿 a、b、c 的修正整数和连续分支结果（μC/cm²）。各方向修正不一定相同。可将标准输出重定向到本地文本保存。
+
+必须确认相邻真实变化在每个约化分量上小于半量子。接近半量子时停止，更大跨越可能混叠。程序核对晶格和可读的组成、部分方法字段，请另核实收敛、绝缘性、路径、参考态对称性和晶轴。只有合适的非极性参考与极性端态之间的变化才可解释为自发极化。变胞路径不适用。
 
 ## 普通能带
 

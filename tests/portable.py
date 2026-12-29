@@ -10,7 +10,8 @@ FILES = ("LICENSE", "README.md", "requirements.txt", "matfigs.py",
          "matfigs/dos.py", "matfigs/dos_plot.py", "matfigs/combo.py", "matfigs/conv.py",
          "matfigs/optics.py", "matfigs/quad.py", "matfigs/mag.py", "matfigs/mag_plot.py",
          "matfigs/moments.py", "matfigs/volume.py", "matfigs/bonds.py", "matfigs/relax.py",
-         "matfigs/spins.py", "matfigs/mag_levels.py", "matfigs/reaction.py", "matfigs/reaction_plot.py", "matfigs/energy.py")
+         "matfigs/spins.py", "matfigs/mag_levels.py", "matfigs/reaction.py", "matfigs/reaction_plot.py", "matfigs/energy.py",
+         "matfigs/polar.py", "matfigs/polar_plot.py")
 mode, tag = sys.argv[1:]
 base = f"matfigs-{tag}-portable"
 archive = Path(base + ".zip")

@@ -235,6 +235,17 @@ def check(root, launcher):
     assert "-2 eV/f.u." in run(*compare, "--style", "ppt", "-o", "products.png")
     run(*compare, "--style", "paper", "-o", "products.pdf")
     run(*compare, "--plot", "bars", "--check", ok=False)
+    polar = root / "测试 polar"
+    for name, d in [("m010", -.3), ("zero", 0), ("p025", .6)]:
+        folder = polar / name
+        folder.mkdir(parents=True)
+        (folder / "OUTCAR").write_text(
+            "direct lattice vectors\n2 0 0\n0 3 0\n0 0 4\n"
+            f"p[ion]=(0 0 0)\np[elc]=(0 0 {d})\n")
+    opts = ("polar", polar, "--axis", "0", "0", "1")
+    assert "40.054415850" in run(*opts, "-o", "polar.png")
+    run(*opts, "--style", "paper", "-o", "polar.pdf")
+    run(*opts, "--style", "ppt", "--style", "paper", "--check", ok=False)
     print("Smoke tests passed")
 
 
