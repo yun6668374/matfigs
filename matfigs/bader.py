@@ -89,12 +89,17 @@ def populations(path, positions, lattice, electrons):
 
 def annotate(args, a, atoms, counts, electrons):
     folder = args.source if args.source.is_dir() else args.source.parent
+    required = getattr(args, "with_bars", False) or getattr(args, "command", None) == "bader"
     if args.no_bader:
+        if required:
+            raise ValueError("--with-bars 与 --no-bader 不能同时使用")
         if args.zval:
             raise ValueError("--no-bader 与 --zval 不能同时使用")
         return atoms, None
     path = args.acf or nearby(folder, "ACF.dat")
     if path is None:
+        if required:
+            raise ValueError("缺少价电子积分表 ACF.dat，请用 --acf 指定")
         print("未找到 ACF.dat，跳过净电荷标注", file=sys.stderr)
         return atoms, None
     try:
@@ -134,13 +139,13 @@ def annotate(args, a, atoms, counts, electrons):
         positions = np.array([p for _,p in atoms])
         population = populations(path, positions, a, electrons)
         q = z - population
-        if getattr(args, "command", None) == "bader":
+        if required:
             for i, (name, val, n, charge) in enumerate(zip(names, z, population, q), 1):
                 print(f"{i} {name} ZVAL={val:g} CHARGE={n:.8f} Q={charge:+.8f} e")
         print(f"Bader {path}  ZVAL={source}  Q(e)={q.tolist()}")
         return atoms, q
     except (ValueError, OSError, EOFError) as exc:
-        if args.acf or args.zval:
+        if required or args.acf or args.zval:
             raise ValueError(f"{path} 不能标注净电荷，{exc}") from exc
         print(f"跳过 Bader 标注，{exc}", file=sys.stderr)
         return atoms, None
@@ -153,10 +158,7 @@ def means(names, charges):
     return {name: float(np.mean(values)) for name, values in grouped.items()}
 
 
-def figure(groups, formula, style):
-    from matplotlib.figure import Figure
-    from matplotlib.ticker import MaxNLocator
-
+def bar_layout(groups, style):
     paper = style == "paper"
     names, values = zip(*groups.items())
     labels = [("0.000" if q == 0 else
@@ -167,11 +169,26 @@ def figure(groups, formula, style):
     right = .14 if paper else .2125
     step = max(.82 if paper else 1.75,
                max(max(map(len, labels)), max(map(len, names))) * size * .78 / 72 + .12)
+    # The first and last tick have only .405 category widths to the frame.
+    if max(map(len, names)) > 5:
+        step = max(step, max(map(len, names)) * (8 if paper else 14) / (72*.81))
     width = max(85/25.4 if paper else 6.1, margin + right + step*(len(names)-.2))
     height = 2.6 if paper else 4.6
-    fig = Figure(figsize=(width, height), dpi=300 if paper else 320)
-    ax = fig.add_axes([margin/width, .17 if paper else .14,
-                       1-(margin+right)/width, .78 if paper else .72])
+    return width, height, margin, right, size, labels
+
+
+def figure(groups, formula, style, *, panel=None, full_height=None, gap=0):
+    from matplotlib.figure import Figure
+    from matplotlib.ticker import MaxNLocator
+
+    paper = style == "paper"
+    names, values = zip(*groups.items())
+    width, height, margin, right, size, labels = bar_layout(groups, style)
+    fig = panel or Figure(figsize=(width, height), dpi=300 if paper else 320)
+    scale = height / (full_height or height)
+    bottom = (1-scale)/2
+    ax = fig.add_axes([(gap+margin)/(width+gap), bottom+scale*(.17 if paper else .14),
+                       (width-margin-right)/(width+gap), scale*(.78 if paper else .72)])
     ink = "black" if paper else "#17283D"
     colors = ("#B84C32", "#22678F") if paper else ("#BE5129", "#126A96")
     x = np.arange(len(names))
@@ -194,7 +211,7 @@ def figure(groups, formula, style):
         ax.set_axisbelow(True)
         ax.grid(axis="y", color="#DFE6EB", linewidth=.7)
         prefix = formula + "   |   " if len(formula) <= 24 else ""
-        fig.text(.085, .94, prefix+"Bader net charge", va="center",
+        fig.text((gap+.085*width)/(width+gap), bottom+.94*scale, prefix+"Bader net charge", va="center",
                  fontsize=16, weight="bold", color=ink)
     ax.axhline(0, color=ink, linewidth=.7 if paper else 1)
     for i, (q, label) in enumerate(zip(values, labels)):
@@ -205,20 +222,9 @@ def figure(groups, formula, style):
     return fig
 
 
-def run(args, style):
+def summarize(atoms, charges):
     import math
     from collections import Counter
-    from .charge import read, determinant
-
-    folder = args.source if args.source.is_dir() else args.source.parent
-    args.acf = args.acf or nearby(folder, "ACF.dat")
-    if not args.acf:
-        raise ValueError("缺少价电子积分表 ACF.dat，请用 --acf 指定")
-    if args.structure and args.source.is_dir():
-        raise ValueError("--structure 需要对应分区的结构文件路径")
-    a, atoms, rho, counts = read(args.source, groups=True, structure_only=args.structure)
-    electrons = None if rho is None else rho.mean()*determinant(a)
-    atoms, charges = annotate(args, a, atoms, counts, electrons)
     names = [str(name).split("_")[0] for name, _ in atoms]
     groups = means(names, charges)
     numbers = Counter(names)
@@ -228,6 +234,18 @@ def run(args, style):
         n = numbers[name]
         print(f"{name} n={n} mean={q:+.8f} e")
         formula += name + (f"$_{{{n//factor}}}$" if n > factor else "")
+    return groups, formula
+
+
+def run(args, style):
+    from .charge import read, determinant
+
+    if args.structure and args.source.is_dir():
+        raise ValueError("--structure 需要对应分区的结构文件路径")
+    a, atoms, rho, counts = read(args.source, groups=True, structure_only=args.structure)
+    electrons = None if rho is None else rho.mean()*determinant(a)
+    atoms, charges = annotate(args, a, atoms, counts, electrons)
+    groups, formula = summarize(atoms, charges)
     if args.check:
         return
     fig = figure(groups, formula, style)

@@ -259,6 +259,7 @@ def check(root, launcher):
     assert "N=2.50000000" in run(*opts, "-o", "slice.png")
     run(*opts, "--style", "paper", "-o", "slice.pdf")
     run(*opts, "--style", "ppt", "--style", "paper", "--check", ok=False)
+    run(*opts, "--with-bars", "--check", ok=False)
     acf = source / "ACF.dat"
     acf.write_text("# X Y Z CHARGE MIN DIST ATOMIC VOL\n1 0 0 0 2.5 1 12\n")
     assert "Q(e)=[1.5]" in run(*opts, "--acf", acf, "--zval", "C=4", "-o", "q.png")
@@ -268,6 +269,10 @@ def check(root, launcher):
     assert "C n=1 mean=+1.50000000" in run(*bars, "-o", "net-bars.png")
     run(*bars, "--style", "paper", "-o", "net-bars.pdf")
     run(*bars, "--style", "ppt", "--style", "paper", "--check", ok=False)
+    pair = (*opts, "--with-bars", "--zval", "C=4")
+    assert "C n=1 mean=+1.50000000" in run(*pair, "-o", "bader-pair.png")
+    run(*pair, "--style", "paper", "-o", "bader-pair.pdf")
+    run(*opts, "--with-bars", "--no-bader", "--check", ok=False)
     print("Smoke tests passed")
 
 

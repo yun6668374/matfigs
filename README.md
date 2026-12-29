@@ -26,7 +26,7 @@ pip 需要能取得构建依赖 setuptools 和运行依赖 NumPy、Matplotlib。
 |`mag`|磁构型相对能量、局域磁矩、体积、键长与键角、优化收敛和自旋排列|按图选择能量、投影、晶格或完整结构|
 |`optics`|光吸收谱、反射谱|含动态介电函数的 vasprun.xml 或 OUTCAR|
 |[`polar`](#极化与畸变)|极化与畸变、相对能量与极化、带隙与畸变|按畸变点读取 OUTCAR。带隙也可读取 EIGENVAL，支持批量出图|
-|[`charge`](#周期电荷密度切片)|任意晶面总电子密度切片，可叠加净电荷|CHGCAR 和晶面指数。叠加需 ACF.dat 与价电子数|
+|[`charge`](#周期电荷密度切片)|任意晶面总电子密度切片，可叠加净电荷或并排绘制元素均值柱图|CHGCAR 和晶面指数。标注净电荷或组合需 ACF.dat 与价电子数|
 |[`bader`](#bader-平均净电荷柱图)|各元素每原子平均净电荷|CHGCAR 或对应结构、ACF.dat，以及 OUTCAR 中的 ZVAL 或手动指定值|
 
 各命令均支持 `-h` 或 `--help`，例如 `matfigs polar --help`、`matfigs charge --help` 和 `matfigs bader --help`。示例中的目录和文件名请换为自己的输入。未指定输入文件时，各命令按下文约定在目录中查找。读取失败时检查文件是否完整，输出重名时换一个文件名。
@@ -367,9 +367,9 @@ PPT 优先使用微软雅黑、Noto Sans CJK SC/JP 或 Source Han Sans SC。找�
 从 [发行页](https://github.com/yun6668374/matfigs/releases) 获取同一版本的 portable ZIP 和同名 .sha256 文件。包内含程序、使用说明和 MIT 许可证，Python 与绘图库需由运行环境提供。以下版本号按下载文件替换。
 
 ```sh
-sha256sum -c matfigs-v0.27.0-portable.zip.sha256
-unzip matfigs-v0.27.0-portable.zip
-cd matfigs-v0.27.0-portable
+sha256sum -c matfigs-v0.28.0-portable.zip.sha256
+unzip matfigs-v0.28.0-portable.zip
+cd matfigs-v0.28.0-portable
 python3 matfigs.py doctor
 python3 matfigs.py --help
 python3 matfigs.py band --help
@@ -472,6 +472,7 @@ python matfigs.py bader POSCAR --structure --acf ACF.dat --zval Na=1 Cl=7 -o bar
 |`--range MIN MAX`|设定密度色限（e/Å³），默认由切片数据确定并包含零下界或负值。|
 |`--acf FILE`、`--zval 元素=数值 ...`|指定价电子积分表和各元素价电子数，默认查找同目录 ACF.dat 和 OUTCAR。|
 |`--no-bader`|仅标元素，不能与 `--acf` 或 `--zval` 同用。|
+|`--with-bars`|左侧切片，右侧全胞元素平均净电荷柱图。必须有可核对的 ACF 和 ZVAL，不能与 `--no-bader` 同用。|
 |`--style ppt`、`--style paper`|每次只选一种风格，默认 `ppt`。|
 |`-o FILE`、`--output FILE`、`--check`|单图用 `-o` 或其长写法 `--output` 指定新 PNG 或 PDF。只检查数据时用 `--check`，不写图。|
 
@@ -494,6 +495,16 @@ python matfigs.py charge CHGCAR --hkl 0 0 1 --style paper -o slice.pdf
 python matfigs.py charge CHGCAR --hkl 0 0 1 --acf ACF.dat --zval Na=1 Cl=7 --style paper -o net.png
 python matfigs.py charge CHGCAR --hkl 0 0 1 --no-bader -o elements.png
 ```
+
+### Bader 组合图
+
+```sh
+python matfigs.py charge calc --hkl 1 1 0 --with-bars --check
+python matfigs.py charge calc --hkl 1 1 0 --with-bars --style ppt -o pair.png
+python matfigs.py charge calc --hkl 1 1 0 --with-bars --style paper -o pair.pdf
+```
+
+两侧共用同一组位点净电荷（ZVAL − CHARGE，单位 e）。左图按晶面、中心、视野和距离筛选周期像，拥挤或靠边时省略标签。右图按输入晶胞中每个原子一次求元素均值，包含切面以外的原子。调整视野不会改变柱高。`--check` 列出逐位点结果和各组均值。请确认积分表来自该 CHGCAR，坐标和电子总数检查无法区分这两项恰好相同的不同计算。
 
 读取标准 ACF 表头 # X Y Z CHARGE，以 Å 为单位按周期坐标唯一配对（容差 0.002 Å），逐位点计算 Q/e = ZVAL − CHARGE，正值表示失电子。手动 ZVAL 覆盖 OUTCAR，需列全元素。同名元素采用不同赝势时请用按组记录的 OUTCAR。元素下方显示带符号的三位小数，--check 可查看原子顺序对应的净电荷。程序不运行 Bader 分区。
 

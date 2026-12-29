@@ -118,6 +118,62 @@ class Charge(unittest.TestCase):
                     self.assertEqual(any("Bader" in t.get_text() for t in fig.texts),
                                      charges is not None)
 
+    def test_pair(self):
+        from argparse import Namespace
+        from unittest.mock import patch
+        from matfigs.charge import run
+
+        # A tilted cell with two inequivalent Li sites and a sulfur off the plane.
+        raw = ("cell\n1\n4 0 0\n1 4 0\n0 0 4\nLi S\n2 1\nDirect\n"
+               ".25 .5 0\n.75 .5 0\n.5 .5 .5\n\n2 1 1\n6 10\n\n2 1 1\n1 1\n")
+        self.load(raw)
+        acf = self.path.parent / "ACF.dat"
+        table = "# X Y Z CHARGE\n1 2.5 2 2 7.4\n2 -0.5 2 0 .4\n3 1.5 2 0 .2\n"
+        acf.write_text(table)
+        args = Namespace(source=self.path, acf=None, zval=["Li=1","S=6"], no_bader=False,
+                         with_bars=True, hkl=[0,0,1], center=[.5,.5,0], u=[1,0,0],
+                         v=[0,1,0], repeat=[2,1], tol=.1, range=None, check=False)
+        for style in ("ppt", "paper"):
+            args.output = self.path.parent / (style+".png")
+            with patch("matplotlib.figure.Figure.savefig", autospec=True) as save:
+                run(args, style)
+                left, _, right = save.call_args.args[0].axes
+                np.testing.assert_allclose([p.get_height() for p in right.patches], [.7,-1.4])
+                texts = [t.get_text() for t in left.texts]
+                self.assertCountEqual(texts, ["Li", "+0.800", "Li", "+0.600"]*2)
+        args.check = True
+        for bad in (table.replace("7.4","7.3"), table.replace("1.5","1.6"), table[:-15]):
+            acf.write_text(bad)
+            with self.assertRaises(ValueError):
+                run(args, "ppt")
+
+    def test_pair_layout(self):
+        from argparse import Namespace
+        from unittest.mock import patch
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matfigs.charge import draw
+        from matfigs.bader import summarize
+
+        for n in (1, 9):
+            atoms = [(f"WideLabel{i}", [0]*3) for i in range(n)]
+            q = np.arange(n) - n//2
+            groups = summarize(atoms, q)
+            for style in ("ppt", "paper"):
+                args = Namespace(output=self.path.parent/f"{style}{n}.pdf", hkl=[1,1,0])
+                with patch("matplotlib.figure.Figure.savefig", autospec=True) as save:
+                    draw(args, style, atoms, q, 2, 5, 1.4, np.ones((4,5)),
+                         [(.5,.5,0)], 0, 2, groups)
+                    fig = save.call_args.args[0]
+                    FigureCanvasAgg(fig).draw()
+                    left, right = fig.subfigs
+                    ax = right.axes[0]
+                    self.assertEqual(len(ax.patches), n)
+                    for items in (ax.get_xticklabels(), ax.texts):
+                        boxes = [t.get_window_extent() for t in items]
+                        self.assertGreater(boxes[0].x0, left.bbox.x1)
+                        self.assertLess(boxes[-1].x1, fig.bbox.x1)
+                        self.assertTrue(all(a.x1 < b.x0 for a,b in zip(boxes, boxes[1:])))
+
     def test_invalid(self):
         with self.assertRaises(ValueError):
             self.load(self.raw[:-5])

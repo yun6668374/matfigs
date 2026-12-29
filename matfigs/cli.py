@@ -293,6 +293,7 @@ def main():
     bader = charge.add_mutually_exclusive_group()
     bader.add_argument("--acf", type=Path, help="价电子积分表，默认同目录 ACF.dat")
     bader.add_argument("--no-bader", action="store_true", help="只标元素")
+    charge.add_argument("--with-bars", action="store_true", help="右侧加全胞元素平均净电荷柱图，需 ACF 和 ZVAL")
     charge.add_argument("--zval", nargs="+", action="extend", help="逐元素指定，如 Na=1 Cl=7")
     charge.add_argument("--style", action="append", choices=["ppt","paper"])
     dest = charge.add_mutually_exclusive_group(required=True)

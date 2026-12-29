@@ -135,9 +135,10 @@ def section(a, atoms, rho, hkl, center, u, v, repeat, tol):
 
 
 def run(args, style):
-    from .bader import annotate
+    from .bader import annotate, summarize
     a, atoms, rho, counts = read(args.source, groups=True)
     atoms, charges = annotate(args, a, atoms, counts, rho.mean()*determinant(a))
+    bars = summarize(atoms, charges) if getattr(args, "with_bars", False) else None
     if not atoms[0][0]:
         print("缺少元素名，省略原子标注", file=sys.stderr)
         atoms = []
@@ -163,11 +164,11 @@ def run(args, style):
         print(f"色限外饱和显示 低 {np.mean(z<lo):.3%} 高 {np.mean(z>hi):.3%}", file=sys.stderr)
     if args.check:
         return
-    draw(args, style, atoms, charges, w, h, angle, z, labels, lo, hi)
+    draw(args, style, atoms, charges, w, h, angle, z, labels, lo, hi, bars)
     print(f"{style} → {args.output}")
 
 
-def draw(args, style, atoms, charges, w, h, angle, z, labels, lo, hi):
+def draw(args, style, atoms, charges, w, h, angle, z, labels, lo, hi, bars=None):
     from matplotlib.figure import Figure
     from matplotlib.colors import LinearSegmentedColormap
     from matplotlib.transforms import Affine2D
@@ -176,13 +177,23 @@ def draw(args, style, atoms, charges, w, h, angle, z, labels, lo, hi):
     paper = style == "paper"
     dx, dy = h*math.cos(angle), h*math.sin(angle)
     width = w + abs(dx)
-    unit = (4.5 if paper else 8.16)/max(width, dy)
+    extent = (3.65 if paper else 6) if bars else (4.5 if paper else 8.16)
+    unit = extent/max(width, dy)
     W, H = width*unit, dy*unit
     left = .98 if paper else 1.43
     bottom = (.43 if charges is not None else .13) if paper else .68
     bottom += max(0, 1.5-H)/2
     fw, fh = left+W+.19, bottom+H+.46+max(0, 1.5-H)/2
-    fig = Figure(figsize=(fw,fh))
+    if bars:
+        from .bader import bar_layout, figure
+        bw, bh = bar_layout(bars[0], style)[:2]
+        gap = .22 if paper else .36
+        bottom += max(0, bh-fh)/2
+        fh = max(fh, bh)
+        canvas = Figure(figsize=(fw+gap+bw, fh))
+        fig, right = canvas.subfigures(1, 2, width_ratios=[fw, gap+bw], wspace=0)
+    else:
+        canvas = fig = Figure(figsize=(fw,fh))
     ax = fig.add_axes([left/fw,bottom/fh,W/fw,H/fh])
     tr = Affine2D.from_values(w,0,dx,dy,max(0,-dx),0)
     cmap = LinearSegmentedColormap.from_list("density", [
@@ -203,6 +214,8 @@ def draw(args, style, atoms, charges, w, h, angle, z, labels, lo, hi):
     size = 8 if paper else 14
     used = []
     small = 6 if paper else 10
+    if bars:
+        size, small = (7, 5.5) if paper else (11, 8)
     half = size*.55 if charges is None else size
     for x,y,i in labels:
         name = atoms[i][0]
@@ -223,7 +236,7 @@ def draw(args, style, atoms, charges, w, h, angle, z, labels, lo, hi):
     print(f"元素标注 {len(used)}/{len(labels)}（边缘或重叠时省略）")
     caption = "Bader net charge (e)" if charges is not None and used else ""
     if paper and caption:
-        fig.text(.5,.19/fh,caption,ha="center",va="center",fontsize=8)
+        fig.text(.5, (bottom-.24 if bars else .19)/fh, caption, ha="center", va="center", fontsize=8)
     if not paper:
         indices = " ".join(str(i) if i>=0 else r"\overline{%d}" % -i for i in args.hkl)
         from collections import Counter
@@ -231,12 +244,14 @@ def draw(args, style, atoms, charges, w, h, angle, z, labels, lo, hi):
         factor = math.gcd(*counts.values()) if counts else 1
         formula = "".join(str(name) + (f"$_{{{n//factor}}}$" if n > factor else "")
                           for name,n in counts.items())
-        if len(formula) > 40 or W < 2:
+        if len(formula) > 40 or W < 2 or (bars and len(formula) > max(10, W*5-8)):
             formula = ""
         title = f"{formula}   $({indices})$"
         if caption:
             title += ("   |   " if W >= 3.5 else "\n") + caption
-        fig.text((left+W/2)/fw if W >= 3.5 else .5,.34/fh,title,
+        fig.text((left+W/2)/fw if W >= 3.5 else .5,(bottom-.34 if bars else .34)/fh,title,
                  ha="center",va="center",fontsize=12,color="#172E42")
+    if bars:
+        figure(*bars, style, panel=right, full_height=fh, gap=gap)
     with args.output.open("xb") as stream:
-        fig.savefig(stream, format=args.output.suffix[1:].lower(),dpi=320)
+        canvas.savefig(stream, format=args.output.suffix[1:].lower(),dpi=320)
