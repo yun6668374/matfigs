@@ -4,6 +4,12 @@
 
 [安装](#安装与自检) · [画第一张图](#快速开始) · [通用选项](#通用选项) · [常见问题](#常见问题) · [超算部署](#超算部署实录无管理员权限)
 
+| 中文演示风格（`--style ppt`） | 英文论文风格（`--style paper`） |
+|:---:|:---:|
+| [![PPT 风格的 NaCl 形成能级图，白底、中文标注](docs/examples/levels-ppt.png)](docs/examples/levels-ppt.png) | [![Paper 风格的 NaCl 形成能级图，淡黄色背景、英文标注](docs/examples/levels-paper.png)](docs/examples/levels-paper.png) |
+
+两图均由[快速开始](#快速开始)中的 NaCl 合成数据生成。点击图片查看原图。
+
 ## 功能总览
 
 点击图名查看完整命令。表中列出主要输入，组合图和跨计算比较还需核对结构、方法和能量参考。
@@ -65,10 +71,11 @@ salt,NaCl,-5,eV/fu
 
 ~~~bash
 matfigs energy species.csv --plot levels --check
-matfigs energy species.csv --plot levels -o levels.png
+matfigs energy species.csv --plot levels --style ppt -o levels.png
+matfigs energy species.csv --plot levels --style paper -o levels-paper.png
 ~~~
 
-第一条命令检查配平和能量。生成 1 个 NaCl 需要 1 个 Na 和 ½ 个 Cl₂，能量差为 −5 − (−2 − 2) = **−1 eV/f.u.**。第二条在当前目录生成 `levels.png`。
+第一条命令检查配平和能量。生成 1 个 NaCl 需要 1 个 Na 和 ½ 个 Cl₂，能量差为 −5 − (−2 − 2) = **−1 eV/f.u.**。后两条分别生成中文演示图 `levels.png` 和英文论文图 `levels-paper.png`。
 
 ## 通用选项
 
